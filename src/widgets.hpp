@@ -6,7 +6,7 @@
 #include <QTabWidget>
 #include <functional>
 class QSlider;
-class QDialog;class QVBoxLayout;class QPushButton;
+class QDialog;class QVBoxLayout;class QPushButton;class QComboBox;class QCheckBox;class QFormLayout;
 class QLabel;class QColor;
 void setColorValuePreview(QLabel*,const QColor&);
 // Only the active page determines height; the Dock owns vertical scrolling.
@@ -52,21 +52,33 @@ class StructurePreview final : public QWidget {
 public:
     explicit StructurePreview(QWidget*parent=nullptr);
     spatial::StageModel model;int selected=-1;std::function<void(int)> select;
+    int view=3;
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
 private:
     std::vector<QPolygonF> shapes;
+    std::vector<QRectF> labels;
 };
 // Owns one preview. A close request on the floating window docks that same widget.
 class StructurePanel final : public QWidget {
 public:
     explicit StructurePanel(StructurePreview*,QWidget*parent=nullptr);
     ~StructurePanel() override;
+    std::function<void(const spatial::StageModel&)> previewDocument,applyDocument;
+    std::function<void()> cancelPreview;
+    void refresh(const spatial::StageModel&,int);
+    void cancelCurrentPreview();
 protected:
     bool eventFilter(QObject*,QEvent*) override;
 private:
     StructurePreview*preview;QWidget*body;QVBoxLayout*bodyLayout;
+    QWidget*content;QFormLayout*form;QComboBox*layerChoice,*viewChoice,*roleChoice,*referenceChoice,*fitChoice;
+    QCheckBox*persistent;QDoubleSpinBox*depth,*worldWidth,*worldHeight,*anchorU,*anchorV;
+    QLabel*referenceLabel,*actual,*state;QPushButton*align,*applyButton,*cancelButton,*unlink,*pixelSize;
+    spatial::StageModel baseline,draft;std::string selectedId;int selected=-1;bool syncing=false,dirty=false,previewing=false,pixelSizing=false,clearApproved=false;
+    void populateReferences();void loadFields();void updateAvailability();void showActual(const spatial::StageModel&);
+    void changedDraft();bool prepare(bool detach=false);bool clearAnimationPrompt(const std::vector<size_t>&);
     QDialog*floating=nullptr;QPushButton*expand,*popout;
     void detach();void reattach();
 };

@@ -36,13 +36,26 @@ bool replace(QJsonValue &value,const QStringList&parts,int n,const QString&path)
  if(value.isObject()){auto object=value.toObject();if(!object.contains(key))return false;QJsonValue child=object[key];if(!replace(child,parts,n+1,path))return false;object[key]=child;value=object;return true;}
  return false;
 }
+bool spatialState(const QJsonObject&state,QString&error){
+ if(state["schema_version"].toInt()!=7){error=QString::fromUtf8("旧版工程不支持，请重新创建（需要 v3.7.0 空间格式）。");return false;}
+ if(!state["document_error"].toString().isEmpty()){error=state["document_error"].toString();return false;}
+ if(!state["presets_motion_blocks"].toArray().isEmpty()){error=QString::fromUtf8("旧版动画不支持，请重新创建。");return false;}
+ QMap<QString,QString>parents;QMap<QString,int>roles;
+ for(auto v:state["layers"].toArray()){const auto l=v.toObject();const auto id=l["instance_id"].toString();const int role=l["surface_role"].toInt();if(id.isEmpty()||parents.contains(id)||role<0||role>6){error=QString::fromUtf8("装配实例或用途无效。");return false;}parents[id]=l["parent_instance_id"].toString();roles[id]=role;}
+ QSet<QString>done,visiting;std::function<bool(QString)>visit=[&](QString id){if(done.contains(id))return true;if(visiting.contains(id)){error=QString::fromUtf8("装配关系存在循环。");return false;}visiting.insert(id);const auto parent=parents[id];if(!parent.isEmpty()){if(!parents.contains(parent)){error=QString::fromUtf8("装配参考图层缺失：")+parent;return false;}if(roles[id]==6&&roles[parent]!=2){error=QString::fromUtf8("插片必须选择底板。");return false;}if(!visit(parent))return false;}visiting.remove(id);done.insert(id);return true;};
+ for(auto i=parents.begin();i!=parents.end();++i)if(!visit(i.key()))return false;return true;
+}
 }
 bool validateDocument(const QJsonObject&doc,QString&error){
  error.clear();if(doc["format"]!="obs-spatial-fx-project"||doc["version"].toInt()!=1){error=QString::fromUtf8("工程格式或版本不支持。");return false;}
  const auto sources=doc["sources"].toArray();const QString root=doc["root_uuid"].toString();
  if(doc["scene_name"].toString().trimmed().isEmpty()||sources.isEmpty()||sources.size()>10000){error=QString::fromUtf8("工程场景名称或来源数量无效。");return false;}
  QSet<QString> ids;bool found=false;
- for(auto v:sources){auto s=v.toObject();const QString uuid=s["uuid"].toString();if(uuid.isEmpty()||ids.contains(uuid)||s["id"].toString().isEmpty()||!s["settings"].isObject()){error=QString::fromUtf8("来源标识重复或配置无效。");return false;}ids.insert(uuid);if(uuid==root)found=s["id"]=="scene";}
+ for(auto v:sources){auto s=v.toObject();const QString uuid=s["uuid"].toString();if(uuid.isEmpty()||ids.contains(uuid)||s["id"].toString().isEmpty()||!s["settings"].isObject()){error=QString::fromUtf8("来源标识重复或配置无效。");return false;}ids.insert(uuid);if(uuid==root)found=s["id"]=="scene";
+  if(s["id"]=="obs_spatial_fx_stage"){
+   if(!spatialState(s["settings"].toObject(),error))return false;const auto priv=s["private_settings"].toObject();if(priv.contains("spatial_fx_model")&&!spatialState(priv["spatial_fx_model"].toObject(),error))return false;
+  }
+ }
  if(!found){error=QString::fromUtf8("工程根场景不存在。");return false;}
  return true;
 }

@@ -5,6 +5,13 @@ namespace spatial {
 Vec3 add(Vec3 a,Vec3 b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
 Vec3 sub(Vec3 a,Vec3 b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 Vec3 multiply(Vec3 a,double f) { return {a.x*f,a.y*f,a.z*f}; }
+double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+Vec3 rotationFromAxes(Vec3 right,Vec3 down,Vec3 normal){
+ const double yaw=std::asin(std::clamp(-right.z,-1.0,1.0));
+ if(std::abs(std::cos(yaw))>1e-7)return {std::atan2(down.z,normal.z)*180/pi,yaw*180/pi,std::atan2(right.y,right.x)*180/pi};
+ return {std::atan2(-normal.y,down.y)*180/pi,yaw*180/pi,0};
+}
 namespace {
 Vec3 rx(Vec3 p,double a){const double c=std::cos(a),s=std::sin(a);return {p.x,c*p.y-s*p.z,s*p.y+c*p.z};}
 Vec3 ry(Vec3 p,double a){const double c=std::cos(a),s=std::sin(a);return {c*p.x+s*p.z,p.y,-s*p.x+c*p.z};}

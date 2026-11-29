@@ -14,6 +14,7 @@ constexpr const char*code=R"EFFECT(
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float4 depths;
+uniform int world_geometry;
 uniform int pass_mode;
 uniform int shape;
 uniform int mask_space;
@@ -42,6 +43,7 @@ uniform float focal;
 sampler_state linear_sampler { Filter=Linear; AddressU=Clamp; AddressV=Clamp; };
 struct VertData { float4 pos:POSITION; float2 uv:TEXCOORD0; };
 VertData VSDefault(VertData v){
+ if(world_geometry>0){float d=max(v.pos.z,.001);v.pos=mul(float4(v.pos.xy,0,1),ViewProj)*d;v.pos.z=d-10.0;return v;}
  float depth=lerp(lerp(depths.x,depths.y,v.uv.x),lerp(depths.z,depths.w,v.uv.x),v.uv.y);
  v.pos=mul(float4(v.pos.xyz,1.0),ViewProj)*max(depth,.001);return v;
 }
@@ -180,21 +182,21 @@ bool valid(const EvaluatedGeometry&g){
 struct GraphicsRenderer::Impl {
  gs_effect_t*effect=nullptr;gs_vertbuffer_t*vertices=nullptr;gs_texture_t*white=nullptr;
  std::array<std::array<gs_texrender_t*,2>,64>surfaces{};
- bool attempted=false;uint64_t allocated=0,draws=0,errors=0;
+ bool attempted=false;uint32_t vertexCount=4;bool triangles=false;uint64_t allocated=0,draws=0,errors=0;
  ~Impl(){for(auto&slot:surfaces)for(auto*surface:slot)gs_texrender_destroy(surface);gs_vertexbuffer_destroy(vertices);gs_effect_destroy(effect);gs_texture_destroy(white);}
  bool resources(){
   if(attempted)return effect&&vertices&&white;attempted=true;char*error=nullptr;
   effect=gs_effect_create(code,"spatial-v36-geometry",&error);
   if(!effect){++errors;blog(LOG_ERROR,"[SpatialFX 3.6] geometry shader failed: %s",error?error:"");}bfree(error);if(!effect)return false;
-  auto*data=gs_vbdata_create();data->num=4;data->points=static_cast<vec3*>(bzalloc(sizeof(vec3)*4));
-  data->num_tex=1;data->tvarray=static_cast<gs_tvertarray*>(bzalloc(sizeof(gs_tvertarray)));data->tvarray[0].width=2;data->tvarray[0].array=bzalloc(sizeof(vec2)*4);
+  auto*data=gs_vbdata_create();data->num=384;data->points=static_cast<vec3*>(bzalloc(sizeof(vec3)*384));
+  data->num_tex=1;data->tvarray=static_cast<gs_tvertarray*>(bzalloc(sizeof(gs_tvertarray)));data->tvarray[0].width=2;data->tvarray[0].array=bzalloc(sizeof(vec2)*384);
   auto*uv=static_cast<vec2*>(data->tvarray[0].array);for(size_t i=0;i<4;++i)vec2_set(&uv[i],float(i%2),float(i/2));vertices=gs_vertexbuffer_create(data,GS_DYNAMIC);
   const uint8_t pixel[4]={255,255,255,255};const uint8_t*p=pixel;white=gs_texture_create(1,1,GS_RGBA,1,&p,0);
   ++allocated;if(!vertices||!white){++errors;return false;}return true;
  }
  void uniforms(const EvaluatedGeometry&g,const Camera&camera,uint32_t canvasHeight){
   const auto&shape=g.geometry;
-  integer(effect,"pass_mode",0);integer(effect,"shape",int(shape.shape));integer(effect,"mask_space",0);
+  integer(effect,"pass_mode",0);integer(effect,"world_geometry",0);integer(effect,"shape",int(shape.shape));integer(effect,"mask_space",0);
   integer(effect,"reveal",shape.reveal);scalar(effect,"reveal_progress",shape.progress);scalar(effect,"reveal_detail",shape.detail);
   four(effect,"depths",1,1,1,1);four(effect,"dimensions",shape.width,shape.height,std::max(.001,shape.thickness),std::max(0.0,shape.softness));
   four(effect,"pattern",std::max(.01,shape.spacing),std::clamp(std::round(shape.sides),3.0,64.0),shape.shear,0);
@@ -204,8 +206,8 @@ struct GraphicsRenderer::Impl {
   three(effect,"camera_position",camera.position);three(effect,"camera_right",rotate({1,0,0},camera.rotation));three(effect,"camera_down",rotate({0,1,0},camera.rotation));three(effect,"camera_forward",rotate({0,0,1},camera.rotation));scalar(effect,"focal",canvasHeight/(2*std::tan(camera.fov*pi/360)));
   gs_effect_set_texture(gs_effect_get_param_by_name(effect,"image"),white);
  }
- void quad(const std::array<Vec3,4>&points){auto*data=gs_vertexbuffer_get_data(vertices);for(size_t i=0;i<4;++i)vec3_set(&data->points[i],float(points[i].x),float(points[i].y),0);gs_vertexbuffer_flush(vertices);gs_load_vertexbuffer(vertices);gs_load_indexbuffer(nullptr);}
- void render(){while(gs_effect_loop(effect,"Draw"))gs_draw(GS_TRISTRIP,0,4);++draws;}
+ void quad(const std::array<Vec3,4>&points){vertexCount=4;triangles=false;auto*data=gs_vertexbuffer_get_data(vertices);auto*uv=static_cast<vec2*>(data->tvarray[0].array);for(size_t i=0;i<4;++i){vec3_set(&data->points[i],float(points[i].x),float(points[i].y),0);vec2_set(&uv[i],float(i%2),float(i/2));}gs_vertexbuffer_flush(vertices);gs_load_vertexbuffer(vertices);gs_load_indexbuffer(nullptr);}
+ void render(){while(gs_effect_loop(effect,"Draw"))gs_draw(triangles?GS_TRIS:GS_TRISTRIP,0,vertexCount);++draws;}
 };
 GraphicsRenderer::GraphicsRenderer():impl(std::make_unique<Impl>()){}GraphicsRenderer::~GraphicsRenderer()=default;
 uint64_t GraphicsRenderer::allocations()const{return impl->allocated;}uint64_t GraphicsRenderer::passes()const{return impl->draws;}uint64_t GraphicsRenderer::failures()const{return impl->errors;}
@@ -216,6 +218,19 @@ bool GraphicsRenderer::draw(const EvaluatedGeometry&g,const Camera&camera,uint32
  const auto world=corners(g.plane,w,h);std::array<Vec3,4>points{};std::array<double,4>depths{};
  for(size_t i=0;i<4;++i){if(g.geometry.screenFixed){points[i]={world[i].x+width*.5,world[i].y+height*.5,0};depths[i]=1;}else{const auto p=project(world[i],camera,width,height);if(!p.visible)return false;points[i]={p.x,p.y,0};depths[i]=p.depth;}}
  s.uniforms(g,camera,height);two(s.effect,"draw_extent",w,h);four(s.effect,"depths",depths[0],depths[1],depths[2],depths[3]);s.quad(points);
+ gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);s.render();return true;
+}
+bool GraphicsRenderer::drawFragment(const EvaluatedGeometry&g,const SurfacePolygon&piece,const Camera&camera,uint32_t width,uint32_t height){
+ if(!valid(g)||piece.vertices.size()<3||piece.vertices.size()>130)return false;
+ auto&s=*impl;if(!s.resources())return false;s.uniforms(g,camera,height);
+ const double w=g.geometry.width*(g.geometry.shape==Shape::Parallelogram?1+std::abs(g.geometry.shear):1);
+ two(s.effect,"draw_extent",w,g.geometry.height);integer(s.effect,"world_geometry",1);
+ auto*vb=gs_vertexbuffer_get_data(s.vertices);auto*uv=static_cast<vec2*>(vb->tvarray[0].array);size_t out=0;
+ for(size_t i=1;i+1<piece.vertices.size();++i)for(size_t k:{size_t(0),i,i+1}){
+  const auto&v=piece.vertices[k];const auto p=project(v.world,camera,width,height);if(!p.visible)return false;
+  vec3_set(&vb->points[out],float(p.x),float(p.y),float(p.depth));vec2_set(&uv[out],float(v.u),float(v.v));++out;
+ }
+ s.vertexCount=uint32_t(out);s.triangles=true;gs_vertexbuffer_flush(s.vertices);gs_load_vertexbuffer(s.vertices);gs_load_indexbuffer(nullptr);
  gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);s.render();return true;
 }
 gs_texture_t*GraphicsRenderer::mask(size_t slot,gs_texture_t*input,const Receiver&receiver,const std::vector<EvaluatedGeometry>&geometries,const Camera&camera,uint32_t,uint32_t height){

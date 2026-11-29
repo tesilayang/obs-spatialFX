@@ -52,6 +52,7 @@
 #include "project/project_archive.hpp"
 #include <QDateTime>
 #include "presets/presets.hpp"
+#include "scene_evaluator.hpp"
 OBS_DECLARE_MODULE()
 #include "v364_alpha_source.inc"
 namespace {
@@ -75,6 +76,7 @@ void bridge(){
     auto*source=obs_get_source_by_name(command.value("source").toString().toUtf8().constData());bool ok=source!=nullptr;
     const auto action=command.value("action").toString();
     QJsonObject ui;
+    if(action=="v370-evaluate"&&source){auto*d=currentSettings(source);const auto model=spatial::readModel(d);obs_data_release(d);std::vector<spatial::SourceSize>sizes;for(const auto&layer:model.layers){auto*input=obs_get_source_by_uuid(layer.sourceUuid.c_str());sizes.push_back({input?double(obs_source_get_width(input)):0,input?double(obs_source_get_height(input)):0});obs_source_release(input);}const auto e=spatial::evaluateSceneAt(model,spatial::toTime(command["time"].toDouble()),sizes,command["motion"].toBool(true));QJsonArray surfaces;auto vec=[](spatial::Vec3 v){return QJsonArray{v.x,v.y,v.z};};for(const auto&s:e.surfaces){QJsonArray corners;for(auto p:s.corners)corners.append(vec(p));surfaces.append(QJsonObject{{"id",QString::fromStdString(s.instanceId)},{"valid",s.valid},{"error",QString::fromStdString(s.error)},{"corners",corners},{"position",vec(s.plane.position)},{"anchor",vec(s.anchor)},{"contact",vec(s.contact)},{"width",s.worldWidth},{"height",s.worldHeight},{"uv",QJsonArray{s.u0,s.v0,s.u1,s.v1}}});}ui["surfaces"]=surfaces;ui["error"]=QString::fromStdString(model.documentError);}
     if(action.startsWith("ui-")&&action!="ui-refresh")ui=v361Ui(command,ok);
     if(action=="project-roundtrip"){
         auto*scene=obs_frontend_get_current_scene();QString error;auto document=spatial::projects::captureScene(scene,error);obs_source_release(scene);

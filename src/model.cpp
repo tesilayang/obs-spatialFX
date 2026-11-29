@@ -1,7 +1,6 @@
 #include "model.hpp"
 #include "animation_io.hpp"
 #include "timeline_object.hpp"
-#include "motion_migration.hpp"
 #include "scene_evaluator.hpp"
 #include "presets/presets.hpp"
 #include <algorithm>
@@ -26,15 +25,24 @@ Camera readCamera(obs_data_t *d){Camera c;c.position=readVec(d,"camera_",c.posit
 void writeCamera(obs_data_t *d,const Camera &c){writeVec(d,"camera_",c.position);writeVec(d,"camera_r",c.rotation);obs_data_set_double(d,"camera_fov",c.fov);}
 }
 bool lightMatchesLayer(const Light&light,const Layer&layer,bool receiver){
+    if(receiver&&!light.receiverInstances.empty())return std::find(light.receiverInstances.begin(),light.receiverInstances.end(),layer.instanceId)!=light.receiverInstances.end();
     const auto&uuid=receiver?light.receiverUuid:light.bindUuid;const auto&scene=receiver?light.receiverSceneUuid:light.bindSceneUuid;const auto item=receiver?light.receiverItemId:light.bindItemId;
     const auto&instance=receiver?light.receiverInstanceId:light.bindInstanceId;
-    return uuid==layer.sourceUuid&&(scene.empty()||scene==layer.sceneUuid)&&(item==0||item==layer.itemId)&&(instance.empty()?layer.instanceNumber==1:instance==layer.instanceId);
+    if(!instance.empty())return instance==layer.instanceId&&(uuid.empty()||uuid==layer.sourceUuid);
+    return uuid==layer.sourceUuid&&(scene.empty()||scene==layer.sceneUuid)&&(item==0||item==layer.itemId)&&layer.instanceNumber==1;
 }
 bool sameSourceItem(const Layer&a,const Layer&b){return a.sourceUuid==b.sourceUuid&&a.sceneUuid==b.sceneUuid&&a.itemId==b.itemId;}
 bool sameLayerInstance(const Layer&a,const Layer&b){return sameSourceItem(a,b)&&a.instanceId==b.instanceId;}
 std::string layerDisplayName(const Layer&l){return l.label+(l.instanceNumber>1?" · 实例 "+std::to_string(l.instanceNumber):"");}
 StageModel readModel(obs_data_t *d){
     StageModel m;
+    m.documentVersion=int(obs_data_get_int(d,"schema_version"));
+    if(m.documentVersion!=7){
+        bool state=false;auto*item=obs_data_first(d);while(item){if(obs_data_item_has_user_value(item)){state=true;obs_data_item_release(&item);break;}obs_data_item_next(&item);}
+        if(state){m.documentError=m.documentVersion>7?"工程版本高于当前版本，无法载入":"旧版工程不支持，请重新创建";return m;}m.documentVersion=7;
+    }
+    if(obs_data_has_user_value(d,"document_error")&&*obs_data_get_string(d,"document_error")){m.documentError=obs_data_get_string(d,"document_error");return m;}
+    if(obs_data_has_user_value(d,"keyframes")){m.documentError="旧版动画不支持，请重新创建";return m;}
     m.width=uint32_t(number(d,"width",m.width,16,8192));m.height=uint32_t(number(d,"height",m.height,16,8192));
     m.camera=readCamera(d);
     m.target=readVec(d,"camera_target_",{});m.lookAtTarget=boolean(d,"camera_look_at",false);m.preview=boolean(d,"preview",true);
@@ -51,11 +59,12 @@ StageModel readModel(obs_data_t *d){
     m.light.ambient=number(d,"light_ambient",m.light.ambient,0,2);m.light.shadowOpacity=number(d,"shadow_opacity",m.light.shadowOpacity,0,1);m.light.receiverZ=number(d,"receiver_z",m.light.receiverZ,-100000,100000);
     m.light.type=int(number(d,"light_type",0,0,1));m.light.size=number(d,"light_size",60,0,2000);m.light.falloff=number(d,"light_falloff",2,.1,8);m.light.softness=number(d,"light_softness",15,0,300);m.light.rim=number(d,"light_rim",1,0,5);
     m.light.rimWidth=number(d,"light_rim_width",8,.01,100);m.light.rimSoftness=number(d,"light_rim_softness",.65,0,1);
-    m.light.visible=obs_data_get_int(d,"schema_version")>=3&&boolean(d,"light_visible",false);m.light.bindUuid=obs_data_get_string(d,"light_bind");m.light.receiverUuid=obs_data_get_string(d,"receiver_uuid");
+    m.light.visible=boolean(d,"light_visible",false);m.light.bindUuid=obs_data_get_string(d,"light_bind");m.light.receiverUuid=obs_data_get_string(d,"receiver_uuid");
     m.light.bindSceneUuid=obs_data_get_string(d,"light_bind_scene");m.light.receiverSceneUuid=obs_data_get_string(d,"receiver_scene");m.light.bindItemId=obs_data_get_int(d,"light_bind_item");m.light.receiverItemId=obs_data_get_int(d,"receiver_item");
     m.light.bindInstanceId=obs_data_get_string(d,"light_bind_instance");m.light.receiverInstanceId=obs_data_get_string(d,"receiver_instance");
+    auto*receivers=obs_data_get_array(d,"receiver_instances");if(receivers)for(size_t i=0;i<obs_data_array_count(receivers);++i){auto*entry=obs_data_array_item(receivers,i);std::string id=obs_data_get_string(entry,"instance_id");if(!id.empty()&&std::find(m.light.receiverInstances.begin(),m.light.receiverInstances.end(),id)==m.light.receiverInstances.end())m.light.receiverInstances.push_back(id);obs_data_release(entry);}obs_data_array_release(receivers);
     if(has(d,"light_label"))m.light.label=obs_data_get_string(d,"light_label");
-    m.light.instanceId=obs_data_get_string(d,"light_instance_id");if(m.light.instanceId.empty())m.light.instanceId="legacy-main-light";
+    m.light.instanceId=obs_data_get_string(d,"light_instance_id");if(m.light.instanceId.empty())m.light.instanceId="main-light";
     m.light.present=boolean(d,"light_present",m.light.enabled||m.light.visible);
     m.light.locked=boolean(d,"light_locked",false);auto*lightAnimation=obs_data_get_obj(d,"light_animation");m.light.animation=readParameterAnimation(lightAnimation);obs_data_release(lightAnimation);
     auto *extra=obs_data_get_array(d,"extra_lights");
@@ -63,24 +72,28 @@ StageModel readModel(obs_data_t *d){
         // Additional emitter objects do not recurse through nested emitter arrays.
         auto*clean=obs_data_create();obs_data_apply(clean,entry);obs_data_erase(clean,"extra_lights");m.extraLights.push_back(readModel(clean).light);obs_data_release(clean);obs_data_release(entry);}
     obs_data_array_release(extra);
-    for(size_t i=0;i<m.extraLights.size();++i){auto&l=m.extraLights[i];l.present=true;if(l.instanceId==m.light.instanceId||std::any_of(m.extraLights.begin(),m.extraLights.begin()+i,[&](const Light&a){return a.instanceId==l.instanceId;}))l.instanceId="legacy-extra-light-"+std::to_string(i);}
+    for(size_t i=0;i<m.extraLights.size();++i){auto&l=m.extraLights[i];l.present=true;if(l.instanceId==m.light.instanceId||std::any_of(m.extraLights.begin(),m.extraLights.begin()+i,[&](const Light&a){return a.instanceId==l.instanceId;}))m.documentError="灯光实例 ID 重复";}
 
-    m.fx.enabled=obs_data_get_int(d,"schema_version")>=3&&boolean(d,"fx_enabled",false);m.fx.exposure=number(d,"fx_exposure",0,-5,5);m.fx.saturation=number(d,"fx_saturation",1,0,3);m.fx.vignette=number(d,"fx_vignette",0,0,1);
+    m.fx.enabled=boolean(d,"fx_enabled",false);m.fx.exposure=number(d,"fx_exposure",0,-5,5);m.fx.saturation=number(d,"fx_saturation",1,0,3);m.fx.vignette=number(d,"fx_vignette",0,0,1);
     auto *layers=obs_data_get_array(d,"layers");
     if(layers)for(size_t i=0;i<std::min(size_t(32),obs_data_array_count(layers));++i){
         obs_data_t *item=obs_data_array_item(layers,i);Layer l;
+        if(obs_data_has_user_value(item,"motion"))m.documentError="旧版动画不支持，请重新创建";
         l.sourceUuid=obs_data_get_string(item,"uuid");l.sceneUuid=obs_data_get_string(item,"scene_uuid");l.label=obs_data_get_string(item,"label");l.itemId=obs_data_get_int(item,"item_id");l.fx=readFxStack(item);
         l.instanceId=obs_data_get_string(item,"instance_id");l.instanceNumber=int(number(item,"instance_number",1,1,1000000));
-        // Pre-instance scenes and old demo fixtures need deterministic, independently saved identities.
         if(l.instanceId.empty()||std::any_of(m.layers.begin(),m.layers.end(),[&](const Layer&prior){return prior.instanceId==l.instanceId;})){
-            l.instanceId="legacy-"+l.sourceUuid+"-"+l.sceneUuid+"-"+std::to_string(l.itemId)+"-"+std::to_string(i);
-            while(std::any_of(m.layers.begin(),m.layers.end(),[&](const Layer&prior){return prior.instanceId==l.instanceId;}))l.instanceId+="_";
+            m.documentError="图层实例 ID 为空或重复";
         }
+        auto&a=l.assembly;const int role=int(obs_data_get_int(item,"surface_role"));if(role<0||role>int(SurfaceRole::Insert))m.documentError="装配用途无效";else a.role=SurfaceRole(role);
+        a.parentInstanceId=obs_data_get_string(item,"parent_instance_id");a.maintainConnection=boolean(item,"maintain_connection",true);a.coverTexture=boolean(item,"cover_texture",true);
+        auto raw=[&](const char*key,double fallback){return has(item,key)?obs_data_get_double(item,key):fallback;};a.anchorU=raw("anchor_u",.5);a.anchorV=raw("anchor_v",1);a.depth=raw("assembly_depth",0);a.worldWidth=raw("world_width",0);a.worldHeight=raw("world_height",0);
+        if(!a.maintainConnection&&!a.parentInstanceId.empty())m.documentError="一次对齐关系不能保存持续父级绑定";
+        const char*space=obs_data_get_string(item,"animation_space");const std::string expected=a.role==SurfaceRole::Insert&&!a.parentInstanceId.empty()?"floor_local":"world";if(*space&&expected!=space)m.documentError="动画坐标空间与装配关系不一致";
         l.plane.position=readVec(item,"",{});l.plane.rotation=readVec(item,"r",{});
         l.plane.scaleX=number(item,"sx",1,-100,100);l.plane.scaleY=number(item,"sy",1,-100,100);
         if(std::abs(l.plane.scaleX)<.001)l.plane.scaleX=.001;if(std::abs(l.plane.scaleY)<.001)l.plane.scaleY=.001;
         l.enabled=boolean(item,"enabled",true);l.receiveLight=boolean(item,"receive_light",true);l.castShadow=boolean(item,"cast_shadow",true);l.receiveShadow=boolean(item,"receive_shadow",true);l.rimLight=boolean(item,"rim_light",true);
-        l.perspective=number(item,"perspective",1,0,2);l.focusBlur=number(item,"focus_blur",1,0,4);l.depthOrder=int(number(item,"depth_order",0,-1000,1000));
+        l.perspective=1;l.focusBlur=number(item,"focus_blur",1,0,4);l.depthOrder=int(number(item,"depth_order",0,-1000,1000));
         l.cropLeft=int(number(item,"crop_left",0,0,8192));l.cropRight=int(number(item,"crop_right",0,0,8192));l.cropTop=int(number(item,"crop_top",0,0,8192));l.cropBottom=int(number(item,"crop_bottom",0,0,8192));
         l.boundsWidth=number(item,"bounds_width",0,0,100000);l.boundsHeight=number(item,"bounds_height",0,0,100000);l.boundsType=int(number(item,"bounds_type",0,0,6));
         l.followSourceSize=boolean(item,"follow_source_size",false);l.importWidth=number(item,"import_width",0,0,100000);l.importHeight=number(item,"import_height",0,0,100000);
@@ -94,17 +107,21 @@ StageModel readModel(obs_data_t *d){
     auto*composite=obs_data_get_obj(d,"composite");m.compositeAnimation=readParameterAnimation(composite);m.compositeLocked=boolean(composite,"animation_locked",false);m.outputScaleX=number(composite,"sx",1,-100,100);m.outputScaleY=number(composite,"sy",1,-100,100);m.outputOpacity=number(composite,"opacity",1,0,1);obs_data_release(composite);
     m.autoKey=boolean(d,"auto_key",false);m.keyPositionsLocked=boolean(d,"key_positions_locked",false);
     if(has(d,"timeline_position_us")){try{m.timelinePosition=toSeconds(std::max(int64_t(0),std::stoll(obs_data_get_string(d,"timeline_position_us"))));}catch(...){}}
-    presets::readPresets(m,d);migrateLoadedMotion(m,d);
+    presets::readPresets(m,d);
+    if(!m.motionBlocks.empty())m.documentError="旧版动画不支持，请重新创建";
+    std::vector<AssemblyInput> bindings;for(const auto&l:m.layers){AssemblyInput a;a.instanceId=l.instanceId;a.binding=l.assembly;bindings.push_back(a);}if(auto error=validateAssembly(bindings);!error.empty())m.documentError=error;
+    for(const auto&s:evaluateSceneAt(m,0,{},false).surfaces)if(!s.valid){m.documentError=s.error;break;}
     m.animationDuration=toSeconds(contentEnd(m));
     sanitizeObjectAnimations(m);
     return m;
 }
 void writeModel(const StageModel &input,obs_data_t *d){
     const StageModel &m=input;
-    presets::writePresets(m,d);writeMotionMigration(m,d);
-    for(const char *name:{"legacy_playback_end","use_legacy_playback_range","keyframes"})obs_data_erase(d,name);
+    presets::writePresets(m,d);
+    for(const char *name:{"legacy_playback_end","use_legacy_playback_range","keyframes","legacy_motion_backup","motion_migration_error","motion_migration_failed","perspective"})obs_data_erase(d,name);
+    if(m.documentError.empty())obs_data_erase(d,"document_error");else obs_data_set_string(d,"document_error",m.documentError.c_str());
     obs_data_set_bool(d,"auto_key",m.autoKey);obs_data_set_bool(d,"key_positions_locked",m.keyPositionsLocked);
-    obs_data_set_string(d,"media_uuid",m.mediaUuid.c_str());obs_data_set_bool(d,"media_linked",m.mediaLinked);obs_data_set_double(d,"media_offset",m.mediaOffset);obs_data_set_int(d,"schema_version",6);obs_data_set_bool(d,"fx_enabled",m.fx.enabled);
+    obs_data_set_string(d,"media_uuid",m.mediaUuid.c_str());obs_data_set_bool(d,"media_linked",m.mediaLinked);obs_data_set_double(d,"media_offset",m.mediaOffset);obs_data_set_int(d,"schema_version",7);obs_data_set_bool(d,"fx_enabled",m.fx.enabled);
     writeParameterAnimation(d,m.cameraAnimation);writeOrbit(d,m.cameraOrbit);obs_data_set_bool(d,"animation_locked",m.cameraLocked);
     auto*composite=obs_data_create();writeParameterAnimation(composite,m.compositeAnimation);obs_data_set_bool(composite,"animation_locked",m.compositeLocked);obs_data_set_double(composite,"sx",m.outputScaleX);obs_data_set_double(composite,"sy",m.outputScaleY);obs_data_set_double(composite,"opacity",m.outputOpacity);obs_data_set_obj(d,"composite",composite);obs_data_release(composite);
     obs_data_set_string(d,"timeline_position_us",std::to_string(toTime(m.timelinePosition)).c_str());obs_data_set_double(d,"timeline_position",m.timelinePosition);obs_data_set_bool(d,"timeline_preview",m.timelinePreview);
@@ -115,6 +132,7 @@ void writeModel(const StageModel &input,obs_data_t *d){
     obs_data_set_bool(d,"light_visible",m.light.visible);obs_data_set_string(d,"light_bind",m.light.bindUuid.c_str());obs_data_set_string(d,"receiver_uuid",m.light.receiverUuid.c_str());obs_data_set_string(d,"light_label",m.light.label.c_str());
     obs_data_set_string(d,"light_bind_scene",m.light.bindSceneUuid.c_str());obs_data_set_string(d,"receiver_scene",m.light.receiverSceneUuid.c_str());obs_data_set_int(d,"light_bind_item",m.light.bindItemId);obs_data_set_int(d,"receiver_item",m.light.receiverItemId);
     obs_data_set_string(d,"light_bind_instance",m.light.bindInstanceId.c_str());obs_data_set_string(d,"receiver_instance",m.light.receiverInstanceId.c_str());
+    auto*receivers=obs_data_array_create();for(const auto&id:m.light.receiverInstances){auto*entry=obs_data_create();obs_data_set_string(entry,"instance_id",id.c_str());obs_data_array_push_back(receivers,entry);obs_data_release(entry);}obs_data_set_array(d,"receiver_instances",receivers);obs_data_array_release(receivers);
     obs_data_set_string(d,"light_instance_id",m.light.instanceId.c_str());obs_data_set_bool(d,"light_present",m.light.present);obs_data_set_bool(d,"light_locked",m.light.locked);
     auto*lightAnimation=obs_data_create();writeParameterAnimation(lightAnimation,m.light.animation);obs_data_set_obj(d,"light_animation",lightAnimation);obs_data_release(lightAnimation);
     auto*extra=obs_data_array_create();for(const auto&light:m.extraLights){StageModel single;single.light=light;auto*item=modelData(single);obs_data_erase(item,"extra_lights");obs_data_array_push_back(extra,item);obs_data_release(item);}obs_data_set_array(d,"extra_lights",extra);obs_data_array_release(extra);obs_data_set_int(d,"width",m.width);obs_data_set_int(d,"height",m.height);writeCamera(d,m.camera);
@@ -126,7 +144,8 @@ void writeModel(const StageModel &input,obs_data_t *d){
     obs_data_set_double(d,"fx_exposure",m.fx.exposure);obs_data_set_double(d,"fx_saturation",m.fx.saturation);obs_data_set_double(d,"fx_vignette",m.fx.vignette);
     auto *layers=obs_data_array_create();
     for(const auto &l:m.layers){auto *item=obs_data_create();obs_data_set_string(item,"uuid",l.sourceUuid.c_str());obs_data_set_string(item,"scene_uuid",l.sceneUuid.c_str());obs_data_set_string(item,"label",l.label.c_str());obs_data_set_int(item,"item_id",l.itemId);writeVec(item,"",l.plane.position);writeVec(item,"r",l.plane.rotation);obs_data_set_double(item,"sx",l.plane.scaleX);obs_data_set_double(item,"sy",l.plane.scaleY);obs_data_set_double(item,"opacity",l.opacity);obs_data_set_bool(item,"visible",l.visible);obs_data_set_bool(item,"original_visible",l.originalVisible);obs_data_set_bool(item,"enabled",l.enabled);obs_data_set_bool(item,"receive_light",l.receiveLight);obs_data_set_bool(item,"cast_shadow",l.castShadow);obs_data_set_bool(item,"receive_shadow",l.receiveShadow);obs_data_set_bool(item,"rim_light",l.rimLight);
-        obs_data_set_double(item,"perspective",l.perspective);obs_data_set_double(item,"focus_blur",l.focusBlur);obs_data_set_int(item,"depth_order",l.depthOrder);obs_data_set_int(item,"crop_left",l.cropLeft);obs_data_set_int(item,"crop_right",l.cropRight);obs_data_set_int(item,"crop_top",l.cropTop);obs_data_set_int(item,"crop_bottom",l.cropBottom);
+        const auto&a=l.assembly;obs_data_set_int(item,"surface_role",int(a.role));obs_data_set_string(item,"parent_instance_id",a.parentInstanceId.c_str());obs_data_set_bool(item,"maintain_connection",a.maintainConnection);obs_data_set_bool(item,"cover_texture",a.coverTexture);obs_data_set_double(item,"anchor_u",a.anchorU);obs_data_set_double(item,"anchor_v",a.anchorV);obs_data_set_double(item,"assembly_depth",a.depth);obs_data_set_double(item,"world_width",a.worldWidth);obs_data_set_double(item,"world_height",a.worldHeight);obs_data_set_string(item,"animation_space",a.role==SurfaceRole::Insert&&!a.parentInstanceId.empty()?"floor_local":"world");
+        obs_data_set_double(item,"focus_blur",l.focusBlur);obs_data_set_int(item,"depth_order",l.depthOrder);obs_data_set_int(item,"crop_left",l.cropLeft);obs_data_set_int(item,"crop_right",l.cropRight);obs_data_set_int(item,"crop_top",l.cropTop);obs_data_set_int(item,"crop_bottom",l.cropBottom);
         obs_data_set_double(item,"bounds_width",l.boundsWidth);obs_data_set_double(item,"bounds_height",l.boundsHeight);obs_data_set_int(item,"bounds_type",l.boundsType);
         obs_data_set_bool(item,"follow_source_size",l.followSourceSize);obs_data_set_double(item,"import_width",l.importWidth);obs_data_set_double(item,"import_height",l.importHeight);obs_data_set_double(item,"source_sx",l.importTransform.scaleX);obs_data_set_double(item,"source_sy",l.importTransform.scaleY);obs_data_set_int(item,"source_alignment",l.importTransform.alignment);obs_data_set_int(item,"bounds_alignment",l.importTransform.boundsAlignment);obs_data_set_bool(item,"crop_to_bounds",l.importTransform.cropToBounds);
         obs_data_set_bool(item,"has_default",l.hasDefault);writeVec(item,"default_",l.defaultPlane.position);writeVec(item,"default_r",l.defaultPlane.rotation);obs_data_set_double(item,"default_sx",l.defaultPlane.scaleX);obs_data_set_double(item,"default_sy",l.defaultPlane.scaleY);

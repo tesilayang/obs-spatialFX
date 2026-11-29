@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include "spatial_assembly.hpp"
 #include "animation.hpp"
 #include "fx_catalog.hpp"
 #include "presets/types.hpp"
@@ -9,6 +10,7 @@
 namespace spatial {
 inline constexpr const char *stageId="obs_spatial_fx_stage";
 struct Layer {
+    AssemblyBinding assembly{};
     FxStack fx;
     std::string sourceUuid,sceneUuid,label,instanceId;
     int instanceNumber=1;
@@ -23,6 +25,7 @@ struct Layer {
     bool hasDefault=false;
 };
 struct Light {
+    std::vector<std::string> receiverInstances;
     std::string instanceId;Animation animation;bool locked=false,present=false;
     bool enabled=false,shadows=true,visible=false;
     int type=0;
@@ -33,6 +36,8 @@ struct Light {
 };
 struct Fx {bool enabled=false;double exposure=0,saturation=1,vignette=0;};
 struct StageModel {
+    std::string documentError;
+    int documentVersion=7;
     std::string legacyMotionBackup,motionMigrationError;bool motionMigrationFailed=false;
     uint32_t width=1920,height=1080;
     std::string mediaUuid;bool mediaLinked=false;double mediaOffset=0;

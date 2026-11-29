@@ -55,6 +55,7 @@ public:
  void reorderLayer(int from,int to);
  void editValue(int,const std::string&,double);void record();void removeKeys();void play();void pause();void seek(spatial::TimeUs);void reset(bool all);void undo();void redo();
  void applyDocument(const spatial::StageModel&);void selectGeometry(int);
+ void removeSelectedObject(){deleteTimelineObject();}
  bool editExternal(int,const std::string&,double);void refreshClock();
 private:
  struct HistoryEntry {spatial::StageModel model;bool fullDocument=false;};

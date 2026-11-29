@@ -44,7 +44,7 @@ QDoubleSpinBox *SpatialDock::number(QFormLayout *form,const char *label,const ch
 SpatialDock::SpatialDock(QWidget *parent):QWidget(parent){
     setObjectName("spatial.dock");setMinimumWidth(440);
     auto*column=new QVBoxLayout(this);column->setContentsMargins(12,10,12,10);column->setSpacing(8);
-    auto*title=new QLabel("SPATIAL FX  <span style='color:#8c9aad;font-size:10px'>3.6.5 · OBS NATIVE</span>");title->setObjectName("spatial.version");title->setStyleSheet("font-weight:700;font-size:16px;letter-spacing:2px;");column->addWidget(title);
+    auto*title=new QLabel("SPATIAL FX  <span style='color:#8c9aad;font-size:10px'>3.7.0 · OBS NATIVE</span>");title->setObjectName("spatial.version");title->setStyleSheet("font-weight:700;font-size:16px;letter-spacing:2px;");column->addWidget(title);
     sceneLabel=new QLabel;sceneLabel->setObjectName("spatial.scene");sceneLabel->setWordWrap(true);column->addWidget(sceneLabel);
     auto*stageRow=new QHBoxLayout;stageChoice=new QComboBox;stageChoice->setObjectName("spatial.stage-choice");stageRow->addWidget(stageChoice,1);
     auto*create=button(stageRow,"新建舞台","spatial.create-stage");column->addLayout(stageRow);
@@ -95,7 +95,7 @@ SpatialDock::SpatialDock(QWidget *parent):QWidget(parent){
     connect(importSelected,&QPushButton::clicked,this,[this]{importLayers(true);});connect(importAll,&QPushButton::clicked,this,[this]{importLayers(false);});connect(remove,&QPushButton::clicked,this,[this]{removeLayer();});connect(restore,&QPushButton::clicked,this,[this]{restoreAll();});connect(layerVisible,&QCheckBox::toggled,this,[this](bool v){int row=selectedLayer();if(!loading&&row>=0&&size_t(row)<model.layers.size()){model.layers[size_t(row)].visible=v;commit();}});
     connect(lightEnabled,&QCheckBox::toggled,this,[this](bool v){if(!loading){selectedLight().enabled=v;if(v){selectedLight().present=true;if(selectedLight().instanceId.empty())selectedLight().instanceId=QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();}commit();}});connect(shadows,&QCheckBox::toggled,this,[this](bool v){if(!loading){selectedLight().shadows=v;commit();}});
     editor->clockChanged=[this]{if(presetPanel)presetPanel->cancelCurrentPreview();auto*s=obs_get_source_by_uuid(stageUuid.toUtf8().constData());if(s){stageApplyClock(s,model.timelinePosition,model.playing,model.timelinePreview,model.playToken);obs_source_release(s);saveTimer->start();}syncEvaluatedFields();};editor->changed=[this]{syncEvaluatedFields();commit();};editor->layerSelected=[this](int){syncLayerFields();};editor->removeObjectRequested=[this]{confirmRemoveLayer();};editor->message=[this](QString s,bool error){message(s,error);};
-    connect(tabs,&QTabWidget::currentChanged,this,[this,refresh,demo](int i){if(i!=3&&presetPanel)presetPanel->cancelCurrentPreview();refresh->setVisible(i!=0);demo->setVisible(i!=0);});refresh->hide();demo->hide();installHoverHelp(this);auto*timer=new QTimer(this);timer->setInterval(750);connect(timer,&QTimer::timeout,this,[this]{refreshScene();updateStats();});timer->start();refreshScene(true);
+    connect(tabs,&QTabWidget::currentChanged,this,[this,refresh,demo](int i){if(i!=3&&presetPanel)presetPanel->cancelCurrentPreview();else if(presetPanel&&i==3){const int row=selectedLayer();presetPanel->openForLayer(row>=0&&size_t(row)<model.layers.size()?model.layers[size_t(row)].instanceId:std::string{});}refresh->setVisible(i!=0);demo->setVisible(i!=0);});refresh->hide();demo->hide();installHoverHelp(this);auto*timer=new QTimer(this);timer->setInterval(750);connect(timer,&QTimer::timeout,this,[this]{refreshScene();updateStats();});timer->start();refreshScene(true);
 }
 void SpatialDock::message(const QString&s,bool error){status->setText(error?s:QString());status->setToolTip(s);status->setStyleSheet(error?"color:#ff8989;":"color:#a4c8ed;");}
 void SpatialDock::pickLightColor(bool shadow){
@@ -123,20 +123,21 @@ void SpatialDock::pickLightColor(bool shadow){
         syncLight();
     });dialog->open();
 }
-SpatialDock::~SpatialDock(){if(fxPanel){fxPanel->cancelColorEdit();fxPanel->previewDocument={};fxPanel->cancelPreview={};fxPanel->applyDocument={};fxPanel->changed={};fxPanel->editParameter={};}if(lightColorDialog)lightColorDialog->reject();if(presetPanel){presetPanel->cancelCurrentPreview();presetPanel->cancelPreview={};presetPanel->previewDocument={};presetPanel->applyDocument={};presetPanel->message={};}}
+SpatialDock::~SpatialDock(){if(structurePanel){structurePanel->cancelCurrentPreview();structurePanel->cancelPreview={};structurePanel->previewDocument={};structurePanel->applyDocument={};}if(fxPanel){fxPanel->cancelColorEdit();fxPanel->previewDocument={};fxPanel->cancelPreview={};fxPanel->applyDocument={};fxPanel->changed={};fxPanel->editParameter={};}if(lightColorDialog)lightColorDialog->reject();if(presetPanel){presetPanel->cancelCurrentPreview();presetPanel->cancelPreview={};presetPanel->previewDocument={};presetPanel->applyDocument={};presetPanel->message={};}}
 void SpatialDock::commit(){
     if(presetPanel){presetPanel->cancelCurrentPreview();presetPanel->refresh();}
     if(fxPanel)fxPanel->refresh();if(loading||stageUuid.isEmpty())return;auto*source=obs_get_source_by_uuid(stageUuid.toUtf8().constData());if(!source)return;
-    auto*settingsData=modelData(model);stageApplySettings(source,settingsData);obs_data_release(settingsData);obs_source_release(source);syncTimeline();if(structure){structure->model=model;structure->selected=selectedLayer();structure->update();}saveTimer->start();message(text("更改已应用；OBS 配置将自动保存。"));
+    auto*settingsData=modelData(model);stageApplySettings(source,settingsData);obs_data_release(settingsData);obs_source_release(source);syncTimeline();if(structurePanel)structurePanel->refresh(model,selectedLayer());saveTimer->start();message(text("更改已应用；OBS 配置将自动保存。"));
 }
 void SpatialDock::loadStage(){
+    if(structurePanel)structurePanel->cancelCurrentPreview();
     if(fxPanel)fxPanel->cancelColorEdit();
     if(lightColorDialog)lightColorDialog->reject();
     if(presetPanel)presetPanel->cancelCurrentPreview();
     if(editor&&editorStageUuid!=stageUuid){editor->resetDocument();editorStageUuid=stageUuid;}
     auto*source=stageUuid.isEmpty()?nullptr:obs_get_source_by_uuid(stageUuid.toUtf8().constData());
     if(source){auto*settingsData=stageGetSettings(source);
-        model=readModel(settingsData);obs_data_release(settingsData);obs_source_release(source);}else model={};for(auto&layer:model.layers)if(!layer.hasDefault){layer.defaultPlane=layer.plane;layer.defaultOpacity=layer.opacity;layer.hasDefault=true;}syncControls();
+        model=readModel(settingsData);obs_data_release(settingsData);obs_source_release(source);}else model={};for(auto&layer:model.layers)if(!layer.hasDefault){layer.defaultPlane=layer.plane;layer.defaultOpacity=layer.opacity;layer.hasDefault=true;}syncControls();if(!model.documentError.empty())message(QString::fromUtf8(model.documentError.c_str()),true);
 }
 void SpatialDock::syncControls(){
     if(presetPanel){presetPanel->setDocument(stageUuid);presetPanel->refresh();}
@@ -155,7 +156,7 @@ void SpatialDock::syncLayers(){
 void SpatialDock::syncLayerFields(){
     const int row=selectedLayer();const bool valid=row>=0&&size_t(row)<model.layers.size();const bool was=loading;loading=true;
     layerVisible->setEnabled(valid);if(valid){QSignalBlocker b(layerVisible);layerVisible->setChecked(model.layers[size_t(row)].visible);}
-    loading=was;syncLayerV2();if(structure){structure->model=model;structure->selected=valid?row:-1;structure->update();}
+    loading=was;syncLayerV2();if(structurePanel)structurePanel->refresh(model,valid?row:-1);
 }
 void SpatialDock::syncKeys(){syncTimeline();}
 void SpatialDock::updateStats(){auto*source=stageUuid.isEmpty()?nullptr:obs_get_source_by_uuid(stageUuid.toUtf8().constData());if(!source){performance->setText(text("无空间舞台 · 原生 Qt6 Dock"));return;}const auto stats=stageStats(source);obs_source_release(source);performance->setText(QString::fromUtf8("%1 图层 · %2 个复用表面 · 提交均值 %3ms\nOBS 渲染均值 %4ms · 动画 %5s · 丢失源 %6").arg(model.layers.size()).arg(stats.textureAllocations).arg(stats.renders?double(stats.renderNanoseconds)/double(stats.renders)/1e6:0,0,'f',3).arg(double(obs_get_average_frame_time_ns())/1e6,0,'f',3).arg(stats.timeline,0,'f',1).arg(stats.missing));}

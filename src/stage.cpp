@@ -6,8 +6,8 @@
 #include "fx_stage.hpp"
 #include "scene_evaluator.hpp"
 #include "presets/graphics.hpp"
-#include "fx_blur.hpp"
-#include "shadow_blur.hpp"
+#include "spatial_occlusion.hpp"
+#include "shadow_cube.hpp"
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <graphics/vec2.h>
@@ -20,6 +20,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <cctype>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -27,8 +29,13 @@ namespace spatial {
 namespace {
 struct WeakSource {
     obs_weak_source_t *weak=nullptr;
-    explicit WeakSource(obs_source_t *source){if(source)weak=obs_source_get_weak_source(source);}
-    ~WeakSource(){if(weak)obs_weak_source_release(weak);}
+    std::atomic<uint64_t>revision{0};bool stableAlpha=false;
+    static void changed(void*data,calldata_t*){static_cast<WeakSource*>(data)->revision.fetch_add(1,std::memory_order_relaxed);}
+    explicit WeakSource(obs_source_t *source){if(source){weak=obs_source_get_weak_source(source);const std::string id=obs_source_get_unversioned_id(source);stableAlpha=id=="color_source"||id=="color_source_v3";
+        if(id=="image_source"){auto*d=obs_source_get_settings(source);std::string file=obs_data_get_string(d,"file");obs_data_release(d);std::transform(file.begin(),file.end(),file.begin(),[](unsigned char c){return char(std::tolower(c));});const auto dot=file.find_last_of('.');const auto extension=dot==std::string::npos?"":file.substr(dot);stableAlpha=extension==".png"||extension==".jpg"||extension==".jpeg"||extension==".bmp"||extension==".tga";}
+        signal_handler_connect(obs_source_get_signal_handler(source),"update",changed,this);
+    }}
+    ~WeakSource(){if(weak){auto*s=obs_weak_source_get_source(weak);if(s){signal_handler_disconnect(obs_source_get_signal_handler(s),"update",changed,this);obs_source_release(s);}obs_weak_source_release(weak);}}
     WeakSource(const WeakSource&)=delete;WeakSource&operator=(const WeakSource&)=delete;
     obs_source_t *get()const{auto *s=weak?obs_weak_source_get_source(weak):nullptr;if(s&&obs_source_removed(s)){obs_source_release(s);return nullptr;}return s;}
 };
@@ -50,8 +57,9 @@ struct Stage {
     std::unique_ptr<presets::GraphicsRenderer> graphics=std::make_unique<presets::GraphicsRenderer>();
     struct MotionCache {std::string instance;Projected previous{},current{};uint64_t frame=0,epoch=0;bool valid=false;};
     std::array<MotionCache,32>motion;double effectEpoch=0;FxPlaybackClock effectClock;
-    gs_effect_t *effect=nullptr,*shadowKernel=nullptr;gs_vertbuffer_t *vertices=nullptr;gs_texture_t *white=nullptr;gs_texrender_t *shadow=nullptr,*casterShadow=nullptr,*composite=nullptr;
-    std::unique_ptr<FxBlur> shadowBlur;std::string shadowKernelSource;uint64_t shadowAllocations=0,shadowPasses=0,shadowFailures=0;bool shadowKernelAttempted=false;
+    gs_effect_t *effect=nullptr;gs_vertbuffer_t *vertices=nullptr;gs_texture_t *white=nullptr;gs_texrender_t *composite=nullptr;
+    std::array<gs_texrender_t*,4>lightAtlases{};std::array<uint64_t,4>atlasKeys{};uint64_t atlasBuilds=0;uint32_t vertexCount=4;bool triangles=false;bool occlusionOverflowLogged=false;
+    std::string effectSource;uint64_t shadowAllocations=0,shadowPasses=0,shadowFailures=0;
     bool effectAttempted=false;uint64_t lastToken=UINT64_MAX;double elapsed=0;
     std::atomic<uint64_t> renders{0},renderNanoseconds{0},textureAllocations{0},fxAllocations{0},fxPasses{0},fxFailures{0};
     std::atomic<uint32_t> missing{0};std::atomic<double> timeline{0},effectTime{0};std::atomic<bool> ready{false};
@@ -73,6 +81,7 @@ void applySettings(void *data,obs_data_t *settings){
     auto &s=*static_cast<Stage*>(data);
     try {
         auto next=std::make_unique<Snapshot>();next->model=readModel(settings);
+        if(!next->model.documentError.empty())blog(LOG_WARNING,"[SpatialFX] stage state rejected: %s",next->model.documentError.c_str());
 #if SPATIAL_PHASE < 3
         next->model.playing=false;
 #endif
@@ -142,43 +151,37 @@ void scalar(gs_effect_t *e,const char *name,double value){gs_effect_set_float(gs
 bool resources(Stage &s){
     if(s.effectAttempted)return s.effect&&s.vertices;
     s.effectAttempted=true;
-    char *path=obs_module_file("effects/spatial.effect"),*error=nullptr;
-    if(path)s.effect=gs_effect_create_from_file(path,&error);
+    char *error=nullptr;
+    if(!s.effectSource.empty())s.effect=gs_effect_create(s.effectSource.c_str(),"spatial-world-effect",&error);
     if(!s.effect)blog(LOG_ERROR,"[SpatialFX] effect compilation failed: %s",error?error:"effect file missing");
-    bfree(path);bfree(error);if(!s.effect)return false;
-    auto *vb=gs_vbdata_create();vb->num=4;vb->points=static_cast<vec3*>(bzalloc(4*sizeof(vec3)));
-    vb->num_tex=1;vb->tvarray=static_cast<gs_tvertarray*>(bzalloc(sizeof(gs_tvertarray)));vb->tvarray[0].width=2;vb->tvarray[0].array=bzalloc(4*sizeof(vec2));
+    bfree(error);if(!s.effect)return false;
+    auto *vb=gs_vbdata_create();vb->num=384;vb->points=static_cast<vec3*>(bzalloc(384*sizeof(vec3)));
+    vb->num_tex=1;vb->tvarray=static_cast<gs_tvertarray*>(bzalloc(sizeof(gs_tvertarray)));vb->tvarray[0].width=2;vb->tvarray[0].array=bzalloc(384*sizeof(vec2));
     auto *uv=static_cast<vec2*>(vb->tvarray[0].array);vec2_set(&uv[0],0,0);vec2_set(&uv[1],1,0);vec2_set(&uv[2],0,1);vec2_set(&uv[3],1,1);
     s.vertices=gs_vertexbuffer_create(vb,GS_DYNAMIC);
     const uint8_t pixel[4]={255,255,255,255};const uint8_t *pixels=pixel;s.white=gs_texture_create(1,1,GS_RGBA,1,&pixels,0);
-    s.shadow=gs_texrender_create(GS_RGBA,GS_ZS_NONE);s.composite=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
-    s.ready.store(s.vertices&&s.white&&s.shadow);blog(LOG_INFO,"[SpatialFX] reusable GPU effect and quad created in video_render");
+    s.composite=gs_texrender_create(GS_RGBA,GS_Z32F);
+    s.ready.store(s.vertices&&s.white&&s.composite);blog(LOG_INFO,"[SpatialFX] reusable GPU effect and quad created in video_render");
     return s.vertices&&s.white;
 }
-bool geometry(Stage &s,const std::array<Vec3,4>&points,const Camera &camera,const StageModel &m){
-    std::array<Projected,4> p;for(size_t i=0;i<4;++i){p[i]=project(points[i],camera,m.width,m.height);if(!p[i].visible)return false;}
-    auto *vb=gs_vertexbuffer_get_data(s.vertices);for(size_t i=0;i<4;++i)vec3_set(&vb->points[i],float(p[i].x),float(p[i].y),0);
+bool fragmentGeometry(Stage &s,const SurfacePolygon&piece,const Camera &camera,uint32_t w,uint32_t h,double nearDistance=10){
+    if(piece.vertices.size()<3||piece.vertices.size()>130)return false;
+    auto *vb=gs_vertexbuffer_get_data(s.vertices);auto*uv=static_cast<vec2*>(vb->tvarray[0].array);size_t out=0;const double focal=h/(2*std::tan(camera.fov*pi/360));
+    for(size_t i=1;i+1<piece.vertices.size();++i)for(size_t k:{size_t(0),i,i+1}){
+        const auto&v=piece.vertices[k];const auto p=inverseRotate(sub(v.world,camera.position),camera.rotation);if(p.z<nearDistance-1e-6)return false;
+        vec3_set(&vb->points[out],float(w*.5+p.x*focal/p.z),float(h*.5+p.y*focal/p.z),float(p.z));vec2_set(&uv[out],float(v.u),float(v.v));++out;
+    }
+    s.vertexCount=uint32_t(out);s.triangles=true;
     gs_vertexbuffer_flush(s.vertices);gs_load_vertexbuffer(s.vertices);gs_load_indexbuffer(nullptr);
-    struct vec4 depths;vec4_set(&depths,float(p[0].depth),float(p[1].depth),float(p[2].depth),float(p[3].depth));gs_effect_set_vec4(gs_effect_get_param_by_name(s.effect,"depths"),&depths);
+    gs_effect_set_int(gs_effect_get_param_by_name(s.effect,"world_geometry"),1);scalar(s.effect,"clip_near",nearDistance);
     return true;
 }
+bool geometry(Stage &s,const std::array<Vec3,4>&points,const Camera &camera,const StageModel &m){return fragmentGeometry(s,clipSurfaceNear(surfaceQuad(0,0,0,points),camera),camera,m.width,m.height);}
 void draw(Stage &s,gs_texture_t *texture,int mode){
     gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"image"),texture);
     gs_effect_set_int(gs_effect_get_param_by_name(s.effect,"pass_mode"),mode);
-    while(gs_effect_loop(s.effect,"Draw"))gs_draw(GS_TRISTRIP,0,4);
+    while(gs_effect_loop(s.effect,"Draw"))gs_draw(s.triangles?GS_TRIS:GS_TRISTRIP,0,s.vertexCount);
 }
-bool shadowResources(Stage&s){
-    if(!s.shadowKernelAttempted){
-        s.shadowKernelAttempted=true;char*error=nullptr;
-        if(!s.shadowKernelSource.empty())s.shadowKernel=gs_effect_create(s.shadowKernelSource.c_str(),"spatial-shadow-blur",&error);
-        if(!s.shadowKernel){++s.shadowFailures;blog(LOG_ERROR,"[SpatialFX] shadow blur compilation failed: %s",error?error:"effect missing");}
-        bfree(error);
-    }
-    if(!s.casterShadow){s.casterShadow=gs_texrender_create(GS_RGBA,GS_ZS_NONE);++s.shadowAllocations;}
-    if(!s.shadowBlur)s.shadowBlur=std::make_unique<FxBlur>();
-    return s.shadowKernel&&s.casterShadow;
-}
-
 void vec4param(gs_effect_t *e,const char*name,double x,double y,double z,double w){struct vec4 v;vec4_set(&v,float(x),float(y),float(z),float(w));gs_effect_set_vec4(gs_effect_get_param_by_name(e,name),&v);}
 void cropParam(Stage &s,const char*name,const Layer&l,uint32_t w,uint32_t h){
     const double left=std::clamp(double(l.cropLeft)/std::max(1u,w),0.0,.999),top=std::clamp(double(l.cropTop)/std::max(1u,h),0.0,.999);
@@ -194,10 +197,11 @@ void planeParams(Stage&s,const char*prefix,const Plane&p,double w,double h){
 }
 void flatGeometry(Stage&s,uint32_t w,uint32_t h){
     auto*vb=gs_vertexbuffer_get_data(s.vertices);vec3_set(&vb->points[0],0,0,0);vec3_set(&vb->points[1],float(w),0,0);vec3_set(&vb->points[2],0,float(h),0);vec3_set(&vb->points[3],float(w),float(h),0);
-    gs_vertexbuffer_flush(s.vertices);gs_load_vertexbuffer(s.vertices);gs_load_indexbuffer(nullptr);vec4param(s.effect,"depths",1,1,1,1);
+    auto*uv=static_cast<vec2*>(vb->tvarray[0].array);for(size_t i=0;i<4;++i)vec2_set(&uv[i],float(i%2),float(i/2));s.vertexCount=4;s.triangles=false;
+    gs_vertexbuffer_flush(s.vertices);gs_load_vertexbuffer(s.vertices);gs_load_indexbuffer(nullptr);vec4param(s.effect,"depths",1,1,1,1);gs_effect_set_int(gs_effect_get_param_by_name(s.effect,"world_geometry"),0);scalar(s.effect,"clip_near",10);
 }
 void render(void *data,gs_effect_t*){
-    auto &s=*static_cast<Stage*>(data);Read read(s);if(!read.value||!resources(s))return;
+    auto &s=*static_cast<Stage*>(data);Read read(s);if(!read.value||!read.value->model.documentError.empty()||!resources(s))return;
     const auto started=std::chrono::steady_clock::now();const auto &m=read.value->model;
     const double start=s.clockPosition.load();double time=s.clockPlaying.load()?timelineTime(s.elapsed,start,m.animationSpeed,playbackEnd(m),m.loop):start;
     if(m.mediaLinked&&s.clockPreview.load()&&read.value->media){auto*media=read.value->media->get();if(media){auto state=obs_source_media_get_state(media);if(state!=OBS_MEDIA_STATE_NONE&&state!=OBS_MEDIA_STATE_STOPPED)time=std::clamp(obs_source_media_get_time(media)/1000.0+m.mediaOffset,0.0,playbackEnd(m));else time=start;obs_source_release(media);}}
@@ -212,18 +216,23 @@ void render(void *data,gs_effect_t*){
     s.effectTime.store(fxTime);
     const auto evaluated=evaluateSceneAt(m,toTime(time),sourceSizes,evaluate,fxTime);const auto camera=evaluated.camera;
     const auto widescreen=stageWidescreen(m,&evaluated);
-    const bool composite=widescreen.enabled||std::abs(evaluated.outputScaleX-1)>1e-9||std::abs(evaluated.outputScaleY-1)>1e-9||std::abs(evaluated.outputOpacity-1)>1e-9;
-    if(composite){gs_texrender_reset(s.composite);if(!gs_texrender_begin(s.composite,m.width,m.height))return;struct vec4 clear;vec4_zero(&clear);gs_clear(GS_CLEAR_COLOR,&clear,0,0);gs_ortho(0,float(m.width),0,float(m.height),-100,100);}
+    const bool composite=true; // Own depth attachment; never clear or write the host scene depth.
+    if(composite){gs_texrender_reset(s.composite);if(!gs_texrender_begin(s.composite,m.width,m.height))return;struct vec4 clear;vec4_zero(&clear);gs_clear(GS_CLEAR_COLOR|GS_CLEAR_DEPTH,&clear,1,0);gs_ortho(0,float(m.width),0,float(m.height),-100,100);}
     uint32_t missing=0;
     gs_blend_state_push();gs_enable_blending(true);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
     const auto cull=gs_get_cull_mode();gs_set_cull_mode(GS_NEITHER);
-    std::array<size_t,32> order{};std::array<uint32_t,32> widths{},heights{},sourceWidths{},sourceHeights{};std::array<Plane,32> planes{};size_t count=0;std::array<Layer,32> drawLayers{};
+    std::array<size_t,32> order{};std::array<uint64_t,32>contentKeys{};std::array<double,32> widths{},heights{};std::array<uint32_t,32> sourceWidths{},sourceHeights{};std::array<Plane,32> planes{};size_t count=0;std::array<Layer,32> drawLayers{};
     auto evaluatedLayers=m.layers;for(size_t i=0;i<evaluatedLayers.size();++i)evaluatedLayers[i].fx=evaluated.layerFx[i];
     const auto required=fxCaptureLayers(evaluatedLayers);std::vector<gs_texture_t*>raw(m.layers.size(),nullptr);
     for(size_t i=0;i<m.layers.size();++i){
         Layer l=evaluatedLayers[i];l.plane=evaluated.authoring[i].plane;l.opacity=evaluated.authoring[i].opacity;planes[i]=evaluated.world[i].plane;if(!required[i])continue;
         auto *source=read.value->sources[i]->get();if(!source){++missing;continue;}
         const uint32_t w=obs_source_get_width(source),h=obs_source_get_height(source);
+        const auto&weak=*read.value->sources[i];const auto revision=weak.revision.load(std::memory_order_relaxed);
+        // OBS exposes no texture revision for live inputs. Dynamic/filtered sources stay frame-dirty;
+        // static image files also refresh once a second for the image source's silent disk reload.
+        contentKeys[i]=(weak.stableAlpha&&revision==0&&obs_source_filter_count(source)==0)?frame/1000000000ULL:frame;
+        contentKeys[i]^=revision*0x9e3779b97f4a7c15ULL;
         if(!w||!h){obs_source_release(source);++missing;continue;}
         auto &cache=s.cache[i];
         if(cache.uuid!=l.sourceUuid){
@@ -247,22 +256,12 @@ void render(void *data,gs_effect_t*){
         raw[i]=gs_texrender_get_texture(cache.texture);
         if(!l.visible||!l.enabled||l.opacity<=0)continue;
         drawLayers[i]=l;
-        if(l.followSourceSize&&l.importWidth>0&&l.importHeight>0){
-            const auto current=sourceLayout(w,h,l.importTransform),ref=sourceLayout(l.importWidth,l.importHeight,l.importTransform);
-            auto &d=drawLayers[i];auto&p=d.plane;
-            if(std::abs(ref.scaleX)>.00001&&std::abs(ref.scaleY)>.00001){
-                p.position=add(p.position,rotate({(current.x-ref.x)/ref.scaleX*p.scaleX,(current.y-ref.y)/ref.scaleY*p.scaleY,0},p.rotation));
-                p.scaleX*=current.scaleX/ref.scaleX;p.scaleY*=current.scaleY/ref.scaleY;
-            }
-            d.cropLeft=current.left;d.cropRight=current.right;d.cropTop=current.top;d.cropBottom=current.bottom;
-        }
-        const auto &dl=drawLayers[i];
-        sourceWidths[i]=w;sourceHeights[i]=h;widths[i]=uint32_t(std::max(1,int(w)-dl.cropLeft-dl.cropRight));heights[i]=uint32_t(std::max(1,int(h)-dl.cropTop-dl.cropBottom));planes[i]=effectivePlane(dl);
-        if(!l.followSourceSize&&l.boundsType&&l.boundsWidth>0&&l.boundsHeight>0){
-            double x=l.boundsWidth/widths[i],y=l.boundsHeight/heights[i];
-            if(l.boundsType!=1){double factor=std::min(x,y);if(l.boundsType==3)factor=std::max(x,y);if(l.boundsType==4)factor=x;if(l.boundsType==5)factor=y;if(l.boundsType==6)factor=std::min(1.0,factor);x=y=factor;}
-            planes[i].scaleX*=x;planes[i].scaleY*=y;
-        }planes[i]=evaluated.world[i].plane;order[count++]=i;
+        const auto&surface=evaluated.surfaces[i];if(!surface.valid)continue;
+        auto&dl=drawLayers[i];dl.cropLeft=int(std::lround(surface.u0*w));dl.cropTop=int(std::lround(surface.v0*h));
+        dl.cropRight=int(std::lround((1-surface.u1)*w));dl.cropBottom=int(std::lround((1-surface.v1)*h));
+        sourceWidths[i]=w;sourceHeights[i]=h;widths[i]=(surface.u1-surface.u0)*w;heights[i]=(surface.v1-surface.v0)*h;planes[i]=surface.plane;
+        // Cover fitting changes the sampled source rectangle, while world corners stay exact.
+        planes[i].scaleX*=surface.width/widths[i];planes[i].scaleY*=surface.height/heights[i];order[count++]=i;
     }
     // Capture every input before resolving references; forward references never read stale surfaces.
     std::vector<gs_texture_t*>textures(m.layers.size(),nullptr),casterTextures(m.layers.size(),nullptr);
@@ -298,12 +297,8 @@ void render(void *data,gs_effect_t*){
             casterTextures[i]=s.graphics->mask(i+32,casterTextures[i],receiver,evaluated.geometries,camera,m.width,m.height);
         }else casterTextures[i]=textures[i];
     }
-    std::sort(order.begin(),order.begin()+count,[&](size_t a,size_t b){
-        const double da=inverseRotate(sub(planes[a].position,camera.position),camera.rotation).z,db=inverseRotate(sub(planes[b].position,camera.position),camera.rotation).z;
-        if(da==db)return m.layers[a].depthOrder<m.layers[b].depthOrder;return da>db;
-    });
     std::array<Light,4> lights{};size_t lightCount=0;
-    auto resolveLight=[&](Light&light){if(light.bindUuid.empty())return true;for(size_t i=0;i<m.layers.size();++i)if(lightMatchesLayer(light,m.layers[i])){light.position=bindPosition(light.position,planes[i]);return true;}return false;};
+    auto resolveLight=[&](Light&light){if(light.bindUuid.empty()&&light.bindInstanceId.empty())return true;for(size_t i=0;i<m.layers.size();++i)if(lightMatchesLayer(light,m.layers[i])&&evaluated.surfaces[i].valid){light.position=bindPosition(light.position,evaluated.world[i].plane);return true;}return false;};
     auto addLight=[&](Light light){
         if(!m.fx.enabled||!light.enabled)return;
         if(!resolveLight(light))return;
@@ -324,96 +319,79 @@ void render(void *data,gs_effect_t*){
     gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"rim_image"),s.white);
     vec4param(s.effect,"rim_rect",0,0,1,1);gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"rim_texel_size"),&texel);
     vec4param(s.effect,"rim_crop",0,0,1,1);
-    std::array<Light,4> markers{};size_t markerCount=0,markerIndex=0;
-    auto addMarker=[&](Light light){if(!m.fx.enabled||!light.visible)return;if(!resolveLight(light))return;markers[markerCount++]=std::move(light);};
-    for(const auto&light:evaluated.lightStates)if(markerCount<4)addMarker(light);
-    auto depth=[&](Vec3 position){return inverseRotate(sub(position,camera.position),camera.rotation).z;};
-    std::vector<size_t>geometryOrder;geometryOrder.reserve(evaluated.geometries.size());
-    for(size_t i=0;i<evaluated.geometries.size();++i){const auto&g=evaluated.geometries[i];if(g.active&&g.geometry.enabled&&g.geometry.visible&&g.opacity>0&&g.geometry.mode!=presets::Mode::Mask)geometryOrder.push_back(i);}
-    std::stable_sort(geometryOrder.begin(),geometryOrder.end(),[&](size_t a,size_t b){const auto&ga=evaluated.geometries[a];const auto&gb=evaluated.geometries[b];const auto da=depth(ga.plane.position),db=depth(gb.plane.position);return da==db?ga.geometry.depthOrder<gb.geometry.depthOrder:da>db;});
-    size_t geometryIndex=0;
-    auto drawGeometryBefore=[&](double cutoff,int orderAtDepth){while(geometryIndex<geometryOrder.size()){
-        const auto&g=evaluated.geometries[geometryOrder[geometryIndex]];const auto d=depth(g.plane.position);
-        if(d<cutoff||(d==cutoff&&g.geometry.depthOrder>orderAtDepth))break;
-        s.graphics->draw(g,camera,m.width,m.height);++geometryIndex;
-    }};
-    std::sort(markers.begin(),markers.begin()+markerCount,[&](const Light&a,const Light&b){return depth(a.position)>depth(b.position);});
-    auto drawMarker=[&](const Light&light){Plane p;p.position=light.position;p.rotation=camera.rotation;const double size=std::max(8.0,light.size);if(!geometry(s,corners(p,size,size),camera,m))return;vec3param(s.effect,"light_color",light.color);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_extent",light.type?1:0);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,s.white,3);};
-    for(size_t n=0;n<count;++n){
-        while(markerIndex<markerCount&&depth(markers[markerIndex].position)>depth(planes[order[n]].position)){drawGeometryBefore(depth(markers[markerIndex].position),0);drawMarker(markers[markerIndex++]);}
-        const size_t i=order[n];const auto&l=drawLayers[i];const auto&p=planes[i];auto*texture=textures[i]?textures[i]:raw[i];
-        drawGeometryBefore(depth(p.position),l.depthOrder);
-        const auto quad=corners(p,widths[i]+2*paddingX[i],heights[i]+2*paddingY[i]);if(!geometry(s,quad,camera,m))continue;
+    scalar(s.effect,"shadow_bias",.8);scalar(s.effect,"shadow_resolution",512);scalar(s.effect,"caster_id",0);scalar(s.effect,"receiver_id",0);scalar(s.effect,"clip_near",10);gs_effect_set_int(gs_effect_get_param_by_name(s.effect,"world_geometry"),0);
+    std::array<bool,4>atlasReady{};
+    uint64_t casterKey=1469598103934665603ULL;auto hash=[&](uint64_t&key,double v){uint64_t bits=0;std::memcpy(&bits,&v,sizeof(v));key=(key^bits)*1099511628211ULL;};
+    for(size_t n=0;n<count;++n){const auto i=order[n];if(!drawLayers[i].castShadow)continue;hash(casterKey,double(i+1));for(unsigned char c:drawLayers[i].sourceUuid)casterKey=(casterKey^c)*1099511628211ULL;hash(casterKey,double(contentKeys[i]));hash(casterKey,drawLayers[i].opacity);
+        const auto&surface=evaluated.surfaces[i];for(const auto&p:surface.corners){hash(casterKey,p.x);hash(casterKey,p.y);hash(casterKey,p.z);}for(double x:{surface.u0,surface.v0,surface.u1,surface.v1})hash(casterKey,x);
+        bool masked=false;for(const auto&g:evaluated.geometries)if(g.active&&g.geometry.enabled&&g.geometry.mode!=presets::Mode::Decoration&&std::find(g.geometry.receivers.begin(),g.geometry.receivers.end(),drawLayers[i].instanceId)!=g.geometry.receivers.end()){masked=true;break;}
+        if(hasActiveFx(drawLayers[i].fx)||masked)hash(casterKey,double(frame));
+    }
+    for(size_t j=0;j<lightCount;++j){
+        const auto&light=lights[j];if(!light.shadows)continue;
+        uint64_t key=casterKey;hash(key,light.position.x);hash(key,light.position.y);hash(key,light.position.z);hash(key,light.range);
+        if(s.lightAtlases[j]&&s.atlasKeys[j]==key&&gs_texrender_get_texture(s.lightAtlases[j])){atlasReady[j]=true;continue;}
+        auto*&atlas=s.lightAtlases[j];if(!atlas){atlas=gs_texrender_create(GS_RG32F,GS_Z32F);++s.shadowAllocations;}
+        if(!atlas){++s.shadowFailures;continue;}gs_texrender_reset(atlas);
+        if(!gs_texrender_begin(atlas,1536,1024)){++s.shadowFailures;continue;}
+        vec4 clear;vec4_set(&clear,1,0,0,0);gs_clear(GS_CLEAR_COLOR|GS_CLEAR_DEPTH,&clear,1,0);
+        gs_enable_depth_test(true);gs_depth_function(GS_LESS);gs_enable_blending(false);
+        vec3param(s.effect,"light_position",light.position);scalar(s.effect,"light_range",light.range);
+        for(int face=0;face<6;++face){
+            const auto view=shadowCamera(light.position,face);gs_set_viewport((face%3)*512,(face/3)*512,512,512);gs_ortho(0,512,0,512,-100,100);
+            for(size_t n=0;n<count;++n){const auto i=order[n];const auto&layer=drawLayers[i];if(!layer.castShadow)continue;
+                const auto piece=clipSurfaceNear(surfaceQuad(i,0,0,evaluated.surfaces[i].corners),view,.251);
+                if(!fragmentGeometry(s,piece,view,512,512,.25))continue;
+                planeParams(s,"plane_",planes[i],widths[i],heights[i]);
+                const auto&surface=evaluated.surfaces[i];vec4param(s.effect,"uv_rect",surface.u0,surface.v0,surface.u1-surface.u0,surface.v1-surface.v0);
+                scalar(s.effect,"caster_id",double(i+1));scalar(s.effect,"opacity",layer.opacity);draw(s,casterTextures[i]?casterTextures[i]:raw[i],6);++s.shadowPasses;
+            }
+        }
+        gs_enable_depth_test(false);gs_enable_blending(true);gs_texrender_end(atlas);atlasReady[j]=gs_texrender_get_texture(atlas)!=nullptr;if(atlasReady[j]){s.atlasKeys[j]=key;++s.atlasBuilds;}
+    }
+    gs_ortho(0,float(m.width),0,float(m.height),-100,100);gs_enable_depth_test(true);gs_depth_function(GS_LEQUAL);
+    std::vector<SurfacePolygon>polygons;polygons.reserve(count+evaluated.geometries.size()+4);
+    for(size_t n=0;n<count;++n){const auto i=order[n];polygons.push_back(surfaceQuad(i,0,drawLayers[i].depthOrder,corners(planes[i],widths[i]+2*paddingX[i],heights[i]+2*paddingY[i])));}
+    for(size_t i=0;i<evaluated.geometries.size();++i){const auto&g=evaluated.geometries[i];if(!g.active||!g.geometry.enabled||!g.geometry.visible||g.opacity<=0||g.geometry.mode==presets::Mode::Mask||g.geometry.screenFixed)continue;
+        const double w=g.geometry.width*(g.geometry.shape==presets::Shape::Parallelogram?1+std::abs(g.geometry.shear):1);polygons.push_back(surfaceQuad(i,1,g.geometry.depthOrder,corners(g.plane,w,g.geometry.height)));
+    }
+    std::vector<Light>markers;
+    for(auto light:evaluated.lightStates)if(m.fx.enabled&&light.visible&&resolveLight(light)){const size_t i=markers.size();markers.push_back(light);Plane p;p.position=light.position;p.rotation=camera.rotation;polygons.push_back(surfaceQuad(i,2,0,corners(p,std::max(8.0,light.size),std::max(8.0,light.size))));}
+    const auto sorted=orderSurfaces(polygons,camera);
+    if(sorted.overflow){++s.shadowFailures;if(!s.occlusionOverflowLogged){s.occlusionOverflowLogged=true;blog(LOG_ERROR,"[SpatialFX] spatial polygon budget exceeded (4096); precise composite stopped");}}
+    else s.occlusionOverflowLogged=false;
+    for(const auto&piece:sorted.fragments){
+        if(piece.kind==1){s.graphics->drawFragment(evaluated.geometries[piece.index],piece,camera,m.width,m.height);continue;}
+        if(!fragmentGeometry(s,piece,camera,m.width,m.height))continue;
+        if(piece.kind==2){const auto&light=markers[piece.index];vec3param(s.effect,"light_color",light.color);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_extent",light.type?1:0);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,s.white,3);continue;}
+        const size_t i=piece.index;const auto&l=drawLayers[i];const auto&p=planes[i];auto*texture=textures[i]?textures[i]:raw[i];
         planeParams(s,"plane_",p,widths[i]+2*paddingX[i],heights[i]+2*paddingY[i]);
         vec4param(s.effect,"uv_rect",double(l.cropLeft)/(sourceWidths[i]+2*paddingX[i]),double(l.cropTop)/(sourceHeights[i]+2*paddingY[i]),
                   (widths[i]+2*paddingX[i])/(sourceWidths[i]+2*paddingX[i]),(heights[i]+2*paddingY[i])/(sourceHeights[i]+2*paddingY[i]));
         vec2_set(&texel,1.0f/gs_texture_get_width(texture),1.0f/gs_texture_get_height(texture));gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"texel_size"),&texel);
-        vec4param(s.effect,"receiver_shadow_rect",paddingX[i]/(widths[i]+2*paddingX[i]),paddingY[i]/(heights[i]+2*paddingY[i]),
-                  widths[i]/(widths[i]+2*paddingX[i]),heights[i]/(heights[i]+2*paddingY[i]));
         const double distance=inverseRotate(sub(p.position,camera.position),camera.rotation).z;
         scalar(s.effect,"dof_radius",std::min(20.0,std::abs(distance-m.focusDistance)/std::max(distance,10.0)*(m.fx.enabled?m.aperture:0)*l.focusBlur));
-        scalar(s.effect,"opacity",l.opacity);scalar(s.effect,"ambient",l.receiveLight?ambient:1);
+        scalar(s.effect,"receiver_id",double(i+1));scalar(s.effect,"opacity",l.opacity);scalar(s.effect,"ambient",l.receiveLight?ambient:1);
         gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,texture,0);
         if(!l.receiveLight)continue;
         for(size_t j=0;j<lightCount;++j){
             const auto&light=lights[j];vec3param(s.effect,"light_position",light.position);vec3param(s.effect,"light_color",light.color);vec3param(s.effect,"shadow_color",light.shadowColor);
-            scalar(s.effect,"ambient",light.ambient*ambientScale);
-            scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_range",light.range);scalar(s.effect,"light_falloff",light.falloff);scalar(s.effect,"light_extent",light.type?light.size*.5:0);
-            scalar(s.effect,"soft_radius",light.softness+(light.type?light.size*.5:light.size*.05));scalar(s.effect,"shadow_opacity",light.shadowOpacity);
-            bool hasMask=false;
-            if(l.receiveShadow&&light.shadows&&(light.receiverUuid.empty()||lightMatchesLayer(light,l,true))){
-                // Clear once, then union each continuously blurred caster into this light mask.
-                gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"shadow_map"),s.white);
-                gs_texrender_reset(s.shadow);
-                if(gs_texrender_begin(s.shadow,512,512)){
-                    struct vec4 clear;vec4_zero(&clear);gs_clear(GS_CLEAR_COLOR,&clear,0,0);gs_texrender_end(s.shadow);hasMask=true;
-                    for(size_t k=0;k<count;++k){const size_t c=order[k];const auto&caster=drawLayers[c];if(c==i||!caster.castShadow)continue;
-                        const auto delta=sub(planes[c].position,p.position);const auto normal=rotate({0,0,-1},p.rotation);const auto dot=[](Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
-                        if(dot(delta,normal)*dot(sub(light.position,p.position),normal)<=0)continue;
-                        if(!shadowResources(s))continue;
-                        const double radius=light.softness+(light.type?light.size*.5:light.size*.05);
-                        const auto blur=shadowBlurRadius(p,planes[c].position,light.position,radius,widths[i],heights[i]);
-                        // Padded receiver capture includes silhouettes just outside its boundary.
-                        const double expansionX=1+2*blur[0]/512,expansionY=1+2*blur[1]/512;
-                        gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"image"),s.white);
-                        gs_texrender_reset(s.casterShadow);
-                        if(!gs_texrender_begin(s.casterShadow,512,512)){++s.shadowFailures;continue;}
-                        vec4_zero(&clear);gs_clear(GS_CLEAR_COLOR,&clear,0,0);gs_ortho(0,512,0,512,-100,100);flatGeometry(s,512,512);
-                        planeParams(s,"plane_",p,widths[i]*expansionX,heights[i]*expansionY);
-                        planeParams(s,"caster_",planes[c],widths[c],heights[c]);cropParam(s,"caster_crop",caster,sourceWidths[c],sourceHeights[c]);scalar(s.effect,"caster_opacity",caster.opacity);
-                        gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"caster_image"),casterTextures[c]?casterTextures[c]:raw[c]);
-                        gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,s.white,1);gs_texrender_end(s.casterShadow);++s.shadowPasses;
-                        auto*mask=s.shadowBlur->render(s.shadowKernel,gs_texrender_get_texture(s.casterShadow),512,512,blur[0]/expansionX,0,2,0,0,0,0,0,{},s.shadowAllocations,s.shadowPasses,blur[1]/expansionY);
-                        if(!mask){++s.shadowFailures;continue;}
-                        gs_texrender_reset(s.shadow);
-                        if(gs_texrender_begin(s.shadow,512,512)){
-                            gs_ortho(0,512,0,512,-100,100);flatGeometry(s,512,512);
-                            vec4param(s.effect,"uv_rect",0,0,1/expansionX,1/expansionY);
-                            gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,mask,5);gs_texrender_end(s.shadow);++s.shadowPasses;
-                        }else ++s.shadowFailures;
-                    }
-                    planeParams(s,"plane_",p,widths[i]+2*paddingX[i],heights[i]+2*paddingY[i]);
-        vec4param(s.effect,"uv_rect",double(l.cropLeft)/(sourceWidths[i]+2*paddingX[i]),double(l.cropTop)/(sourceHeights[i]+2*paddingY[i]),
-                  (widths[i]+2*paddingX[i])/(sourceWidths[i]+2*paddingX[i]),(heights[i]+2*paddingY[i])/(sourceHeights[i]+2*paddingY[i]));
-                }
-            }
-            if(!geometry(s,quad,camera,m))continue;
-            gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"shadow_map"),hasMask?gs_texrender_get_texture(s.shadow):s.white);
-            if(!hasMask)scalar(s.effect,"shadow_opacity",0);
+            scalar(s.effect,"ambient",light.ambient*ambientScale);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_range",light.range);scalar(s.effect,"light_falloff",light.falloff);scalar(s.effect,"light_extent",light.type?light.size*.5:0);
+            scalar(s.effect,"soft_radius",light.softness+(light.type?light.size*.5:light.size*.05));
+            const bool receives=light.receiverInstances.empty()||std::find(light.receiverInstances.begin(),light.receiverInstances.end(),l.instanceId)!=light.receiverInstances.end();
+            const bool hasMask=l.receiveShadow&&light.shadows&&receives&&atlasReady[j];
+            scalar(s.effect,"shadow_opacity",hasMask?light.shadowOpacity:0);scalar(s.effect,"shadow_bias",std::max(.5,light.range/65536));
+            gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"shadow_map"),hasMask?gs_texrender_get_texture(s.lightAtlases[j]):s.white);
             scalar(s.effect,"rim_strength",l.rimLight?light.rim:0);scalar(s.effect,"rim_width",light.rimWidth);scalar(s.effect,"rim_softness",light.rimSoftness);
-            // Reuse the masked pre-optics surface; exclude local FX shadow alpha.
-            auto*rimSurface=casterTextures[i]?casterTextures[i]:raw[i];
-            gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"rim_image"),rimSurface);
+            auto*rimSurface=casterTextures[i]?casterTextures[i]:raw[i];gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"rim_image"),rimSurface);
             cropParam(s,"rim_crop",l,sourceWidths[i],sourceHeights[i]);
-            vec4param(s.effect,"rim_rect",paddingX[i]/(sourceWidths[i]+2*paddingX[i]),paddingY[i]/(sourceHeights[i]+2*paddingY[i]),
-                      sourceWidths[i]/(sourceWidths[i]+2*paddingX[i]),sourceHeights[i]/(sourceHeights[i]+2*paddingY[i]));
-            struct vec2 rimTexel;vec2_set(&rimTexel,1.0f/gs_texture_get_width(rimSurface),1.0f/gs_texture_get_height(rimSurface));
-            gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"rim_texel_size"),&rimTexel);
+            vec4param(s.effect,"rim_rect",paddingX[i]/(sourceWidths[i]+2*paddingX[i]),paddingY[i]/(sourceHeights[i]+2*paddingY[i]),sourceWidths[i]/(sourceWidths[i]+2*paddingX[i]),sourceHeights[i]/(sourceHeights[i]+2*paddingY[i]));
+            struct vec2 rimTexel;vec2_set(&rimTexel,1.0f/gs_texture_get_width(rimSurface),1.0f/gs_texture_get_height(rimSurface));gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"rim_texel_size"),&rimTexel);
             gs_blend_function(GS_BLEND_ONE,GS_BLEND_ONE);draw(s,texture,2);
         }
     }
-    while(markerIndex<markerCount){drawGeometryBefore(depth(markers[markerIndex].position),0);drawMarker(markers[markerIndex++]);}
-    while(geometryIndex<geometryOrder.size())s.graphics->draw(evaluated.geometries[geometryOrder[geometryIndex++]],camera,m.width,m.height);
+    gs_enable_depth_test(false);
+    for(const auto&g:evaluated.geometries)if(g.geometry.screenFixed)s.graphics->draw(g,camera,m.width,m.height);
     gs_load_vertexbuffer(nullptr);gs_set_cull_mode(cull);gs_blend_state_pop();
     if(composite){
         gs_texrender_end(s.composite);gs_blend_state_push();gs_enable_blending(true);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);flatGeometry(s,m.width,m.height);
@@ -430,7 +408,7 @@ void render(void *data,gs_effect_t*){
 void destroy(void *data){
     auto *s=static_cast<Stage*>(data);auto *snapshot=s->published.exchange(nullptr);
     // OBS has detached this source before destroy; callbacks/readers have completed.
-    obs_enter_graphics();s->fx.reset();s->graphics.reset();s->shadowBlur.reset();gs_effect_destroy(s->shadowKernel);gs_texrender_destroy(s->casterShadow);for(auto &cache:s->cache)gs_texrender_destroy(cache.texture);gs_vertexbuffer_destroy(s->vertices);gs_effect_destroy(s->effect);gs_texture_destroy(s->white);gs_texrender_destroy(s->shadow);gs_texrender_destroy(s->composite);obs_leave_graphics();
+    obs_enter_graphics();for(auto*atlas:s->lightAtlases)gs_texrender_destroy(atlas);s->fx.reset();s->graphics.reset();for(auto &cache:s->cache)gs_texrender_destroy(cache.texture);gs_vertexbuffer_destroy(s->vertices);gs_effect_destroy(s->effect);gs_texture_destroy(s->white);gs_texrender_destroy(s->composite);obs_leave_graphics();
     delete snapshot;for(auto *old:s->retired)delete old;
     blog(LOG_INFO,"[SpatialFX] stage destroyed; renders=%llu cached_texture_allocations=%llu",(unsigned long long)s->renders.load(),(unsigned long long)s->textureAllocations.load());delete s;
 }
@@ -439,17 +417,17 @@ void loaded(void *data,obs_data_t*){
     obs_queue_task(OBS_TASK_UI,[](void *opaque){auto *weak=static_cast<obs_weak_source_t*>(opaque);auto *source=obs_weak_source_get_source(weak);
         if(source&&!obs_source_removed(source)){
             auto *privateSettings=obs_source_get_private_settings(source);auto *saved=obs_data_get_obj(privateSettings,"spatial_fx_model");
-            auto *upgraded=saved?modelData(readModel(saved)):stageGetSettings(source);stageApplySettings(source,upgraded);
+            auto *upgraded=saved?modelData(readModel(saved)):stageGetSettings(source);const auto restored=readModel(upgraded);stageApplySettings(source,upgraded);
             obs_data_release(upgraded);obs_data_release(saved);obs_data_release(privateSettings);
-            blog(LOG_INFO,"[SpatialFX] private schema5 scene model restored");
+            if(restored.documentError.empty())blog(LOG_INFO,"[SpatialFX] private schema7 scene model restored");else blog(LOG_WARNING,"[SpatialFX] saved scene rejected: %s",restored.documentError.c_str());
         }obs_source_release(source);obs_weak_source_release(weak);
     },weak,false);
 }
 void *create(obs_data_t *settings,obs_source_t *source){
     auto *s=new Stage;
     // Load source text during creation; video_render only compiles cached text.
-    char*path=obs_module_file("effects/fx_blur.body");char*code=path?os_quick_read_utf8_file(path):nullptr;
-    if(code)s->shadowKernelSource=code;bfree(code);bfree(path);
+    char*path=obs_module_file("effects/spatial.effect");char*code=path?os_quick_read_utf8_file(path):nullptr;
+    if(code)s->effectSource=code;bfree(code);bfree(path);
     s->owner=source;applySettings(s,settings);auto *privateSettings=obs_source_get_private_settings(source);auto *copy=modelData(readModel(settings));obs_data_set_obj(privateSettings,"spatial_fx_model",copy);obs_data_release(copy);obs_data_release(privateSettings);
     auto *handler=obs_source_get_proc_handler(source);proc_handler_add(handler,"void spatial_fx_get_metrics(out int fx_allocations, out int fx_passes, out int fx_failures, out int renders, out float render_ms)",procMetrics,s);proc_handler_add(handler,"void spatial_fx_set_state(in ptr settings)",procSetState,s);proc_handler_add(handler,"void spatial_fx_get_state(out ptr settings)",procGetState,s);return s;
 }

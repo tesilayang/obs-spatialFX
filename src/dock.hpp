@@ -36,7 +36,8 @@ private:
     void commit();void loadStage();void syncControls();void syncLayers();void syncLayerFields();void syncKeys();
     void createStage(const spatial::StageModel *initial=nullptr);void importLayers(bool selected);void restoreLayer(const spatial::Layer&);void removeLayer();void confirmRemoveLayer();void restoreAll();void createDemo();
     void loadPresets();void savePreset();void applyPreset();QString configFile(const char *name);
-    QComboBox *sceneChoice=nullptr,*lightChoice=nullptr,*lightBind=nullptr,*receiverChoice=nullptr;
+    QComboBox *sceneChoice=nullptr,*lightChoice=nullptr,*lightBind=nullptr;
+    QCheckBox *allReceivers=nullptr;QListWidget *receiverList=nullptr;
     QListWidget *sourceList=nullptr;QLineEdit *layerName=nullptr;
     std::array<QCheckBox*,6> layerFlags{};
     std::array<QDoubleSpinBox*,3> layerExtra{};
@@ -46,7 +47,7 @@ private:
     void initV2(QFormLayout*,QFormLayout*,QFormLayout*);void syncV2();void syncLayerV2();void refreshSources();
     spatial::Light &selectedLight();void syncLight(bool bindings=true);void addLight(int type);
     void message(const QString&,bool error=false);void updateStats();
-    QCheckBox *fxEnabled=nullptr;SpatialTimeline *timeline=nullptr;StructurePreview *structure=nullptr;QComboBox *trackChoice=nullptr;
+    QCheckBox *fxEnabled=nullptr;SpatialTimeline *timeline=nullptr;StructurePreview *structure=nullptr;StructurePanel *structurePanel=nullptr;QComboBox *trackChoice=nullptr;
     std::array<QDoubleSpinBox*,2> rimFields{};
     void initV3(QFormLayout*,QFormLayout*,QFormLayout*);void syncTimeline();void scrub(int,double);
 

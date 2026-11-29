@@ -2,6 +2,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QAction>
+#include <QAbstractButton>
 using namespace spatial;
 namespace {QString q(const std::string&s){return QString::fromStdString(s);}}
 void CameraEditor::contextMenu(int object,const std::string&parameter,QPoint position){
@@ -27,14 +28,15 @@ void CameraEditor::contextMenu(int object,const std::string&parameter,QPoint pos
 }
 void CameraEditor::deleteTimelineObject(){
  if(!validObject(*model,active)||active==-1||active==-2||objectLocked(*model,active))return;const auto id=identity;
- QMessageBox box(QMessageBox::Question,QString::fromUtf8("确认移除对象"),QString::fromUtf8("移除“%1”及其动画子轨？相关绑定将解除。原 OBS 来源保留，此操作可撤销。").arg(objectName(active)),QMessageBox::Yes|QMessageBox::Cancel,this);box.setObjectName("spatial.confirm-remove-object364");box.setDefaultButton(QMessageBox::Cancel);if(box.exec()!=QMessageBox::Yes||id!=identity)return;
+ QString extra;bool clearChildren=false;if(active>=0){QStringList names;const auto parent=model->layers[size_t(active)].instanceId;for(size_t i=0;i<model->layers.size();++i)if(model->layers[i].assembly.parentInstanceId==parent){if(model->layers[i].locked){if(message)message(QString::fromUtf8("有锁定的装配子层；先解锁再删除父层。"),true);return;}names<<q(layerDisplayName(model->layers[i]));clearChildren|=hasSpatialAnimation(*model,i);}if(!names.isEmpty())extra=QString::fromUtf8("\n以下子层将解除关系并保持当前世界姿态：\n")+names.join(", ")+(clearChildren?QString::fromUtf8("\n子层受影响的位置、旋转和缩放轨也将清除；其他轨保留。取消可保留全部动画。"):QString());}
+ QMessageBox box(QMessageBox::Question,QString::fromUtf8("确认移除对象"),QString::fromUtf8("移除“%1”及其动画子轨？相关绑定将解除。原 OBS 来源保留，此操作可撤销。").arg(objectName(active))+extra,QMessageBox::Yes|QMessageBox::Cancel,this);box.setObjectName("spatial.confirm-remove-object364");if(clearChildren)box.button(QMessageBox::Yes)->setText(QString::fromUtf8("清除受影响轨并移除"));box.setDefaultButton(QMessageBox::Cancel);if(box.exec()!=QMessageBox::Yes||id!=identity)return;
  StageModel next=*model;std::string removed;std::optional<Layer>original;
- if(active>=0){original=next.layers[size_t(active)];removed=original->instanceId;next.layers.erase(next.layers.begin()+active);}
+ if(active>=0){original=next.layers[size_t(active)];removed=original->instanceId;std::vector<SourceSize>sizes;for(const auto&l:next.layers){auto*s=obs_get_source_by_uuid(l.sourceUuid.c_str());sizes.push_back(s&&!obs_source_removed(s)?SourceSize{double(obs_source_get_width(s)),double(obs_source_get_height(s))}:SourceSize{l.importWidth,l.importHeight});obs_source_release(s);}const auto error=detachChildren(next,removed,toTime(next.timelinePosition),sizes,clearChildren);if(!error.empty()){if(message)message(q(error),true);return;}next.layers.erase(next.layers.begin()+active);}
  else if(geometryObject(active)){removed=next.geometries[size_t(-3-active)].instanceId;next.geometries.erase(next.geometries.begin()+(-3-active));}
  else if(lightObject(active)){const auto i=size_t(lightHandleBase-active);if(i){next.extraLights.erase(next.extraLights.begin()+ptrdiff_t(i-1));}else if(!next.extraLights.empty()){next.light=next.extraLights.front();next.extraLights.erase(next.extraLights.begin());}else next.light={};}
  else if(auto*f=timelineFx(next,active)){const auto effectId=f->id;auto&effects=next.layers[size_t(int64_t(fxHandleBase)-active)/256].fx.effects;effects.erase(std::remove_if(effects.begin(),effects.end(),[&](const auto&v){return v.id==effectId;}),effects.end());}
  if(!removed.empty()){
-  auto detach=[&](Light&l){if(l.bindInstanceId==removed){l.bindUuid.clear();l.bindSceneUuid.clear();l.bindInstanceId.clear();l.bindItemId=0;}if(l.receiverInstanceId==removed){l.receiverUuid.clear();l.receiverSceneUuid.clear();l.receiverInstanceId.clear();l.receiverItemId=0;}};detach(next.light);for(auto&l:next.extraLights)detach(l);
+  auto detach=[&](Light&l){if(l.bindInstanceId==removed){l.bindUuid.clear();l.bindSceneUuid.clear();l.bindInstanceId.clear();l.bindItemId=0;}if(l.receiverInstanceId==removed){l.receiverUuid.clear();l.receiverSceneUuid.clear();l.receiverInstanceId.clear();l.receiverItemId=0;}l.receiverInstances.erase(std::remove(l.receiverInstances.begin(),l.receiverInstances.end(),removed),l.receiverInstances.end());};detach(next.light);for(auto&l:next.extraLights)detach(l);
   for(auto&l:next.layers)for(auto&f:l.fx.effects)if(f.reference==removed)f.reference.clear();for(auto&g:next.geometries){if(g.anchorId==removed)g.anchorId.clear();g.receivers.erase(std::remove(g.receivers.begin(),g.receivers.end(),removed),g.receivers.end());}
   next.motionBlocks.erase(std::remove_if(next.motionBlocks.begin(),next.motionBlocks.end(),[&](const auto&b){return b.targetId==removed;}),next.motionBlocks.end());
  }

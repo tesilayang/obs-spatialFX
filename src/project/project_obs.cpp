@@ -1,4 +1,5 @@
 #include "project_obs.hpp"
+#include "model.hpp"
 #include <obs-frontend-api.h>
 #include <obs-hotkey.h>
 #include <QJsonArray>
@@ -71,10 +72,13 @@ QJsonObject captureScene(obs_source_t*root,QString&error){
   obs_source_release(s);
   if(sources.size()>10000){for(size_t j=i+1;j<queue.size();++j)obs_source_release(queue[j]);error=QString::fromUtf8("场景依赖超过 10000 个来源。");return {};}
  }
- return QJsonObject{{"format","obs-spatial-fx-project"},{"version",1},{"plugin_version","3.6.0"},{"obs_version",str(obs_get_version_string())},{"created_utc",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},{"scene_name",str(obs_source_get_name(root))},{"root_uuid",str(obs_source_get_uuid(root))},{"sources",sources},{"requirements",requirements}};
+ return QJsonObject{{"format","obs-spatial-fx-project"},{"version",1},{"plugin_version","3.7.0"},{"obs_version",str(obs_get_version_string())},{"created_utc",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},{"scene_name",str(obs_source_get_name(root))},{"root_uuid",str(obs_source_get_uuid(root))},{"sources",sources},{"requirements",requirements}};
 }
 ImportResult restoreScene(const QJsonObject&doc,bool nameMatch){
  ImportResult result;if(!validateDocument(doc,result.error))return result;
+ for(auto v:doc["sources"].toArray()){const auto source=v.toObject();if(source["id"]!=stageId)continue;
+  for(const auto&state:{source["settings"].toObject(),source["private_settings"].toObject().value("spatial_fx_model").toObject()}){if(state.isEmpty())continue;auto*d=data(state);const auto model=spatial::readModel(d);obs_data_release(d);if(!model.documentError.empty()){result.error=str(model.documentError.c_str());return result;}}
+ }
  if(!availableImplementations(doc["sources"],result.error))return result;
  auto sources=doc["sources"].toArray();const QString rootOld=doc["root_uuid"].toString(),requested=doc["scene_name"].toString();
  obs_source_t*existing=nameMatch?obs_get_source_by_name(requested.toUtf8().constData()):nullptr;

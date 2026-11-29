@@ -1,0 +1,22 @@
+{
+  "version": "3.7.0",
+  "effects": 95,
+  "groups": 13,
+  "parameters": 478,
+  "screenshots": 129,
+  "runtime_defaults_and_ranges_crosschecked": false,
+  "prose_sha256": "b876a264758f4825629d2b35c8895259da88d2c46c6fe8e3cf8464ede4a2a338",
+  "html_sha256": "8cb34af9773ef5c69e28dec4ee95c951093d921953ba50232aa7ca3cf471f582",
+  "bytes": 10131717,
+  "animations": [
+    "per-insert floor coordinates and world projection",
+    "depth parallax",
+    "keyframe interpolation and Bezier",
+    "bound light movement",
+    "FX activation gates",
+    "BPM grid",
+    "preset selection and append",
+    "project destination"
+  ],
+  "note": "Illustrations are not OBS runtime tests. Browser validation is reported separately."
+}

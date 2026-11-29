@@ -7,6 +7,12 @@ uniform float4 rim_rect;
 uniform float4 rim_crop;
 uniform float2 rim_texel_size;
 uniform float4 depths;
+uniform int world_geometry;
+uniform float clip_near;
+uniform float shadow_bias;
+uniform float shadow_resolution;
+uniform float caster_id;
+uniform float receiver_id;
 uniform int pass_mode;
 uniform float opacity;
 uniform float ambient;
@@ -42,8 +48,10 @@ uniform float vignette;
 uniform float4 output_transform;
 uniform float widescreen_amount;
 sampler_state linear_sampler { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+sampler_state point_sampler { Filter = Point; AddressU = Clamp; AddressV = Clamp; };
 struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 VertData VSDefault(VertData v) {
+    if(world_geometry>0){float d=max(v.pos.z,.0001);v.pos=mul(float4(v.pos.xy,0,1),ViewProj)*d;v.pos.z=d-clip_near;return v;}
     float depth=lerp(lerp(depths.x,depths.y,v.uv.x),lerp(depths.z,depths.w,v.uv.x),v.uv.y);
     v.pos=mul(float4(v.pos.xyz,1.0),ViewProj)*max(depth,.001);
     return v;
@@ -71,10 +79,41 @@ float directAmount(float3 world,float2 offset) {
     float distance=max(length(ray),.001);
     return pow(saturate(1.0-distance/max(light_range,1.0)),light_falloff)*max(dot(normalize(plane_normal),ray/distance),0.0);
 }
-float receiverShadow(float2 uv){
- float2 q=(uv-receiver_shadow_rect.xy)/receiver_shadow_rect.zw;
- if(q.x<0||q.y<0||q.x>1||q.y>1)return 0;
- return shadow_map.Sample(linear_sampler,q).a;
+float2 cubeUV(float3 d){
+ float3 a=abs(d);float face=0;float2 uv;float z;
+ if(a.x>=a.y&&a.x>=a.z){z=a.x;if(d.x>=0){face=0;uv=float2(-d.z,d.y);}else{face=1;uv=float2(d.z,d.y);}}
+ else if(a.y>=a.z){z=a.y;if(d.y>=0){face=2;uv=float2(d.x,-d.z);}else{face=3;uv=float2(d.x,d.z);}}
+ else{z=a.z;if(d.z>=0){face=4;uv=float2(d.x,d.y);}else{face=5;uv=float2(-d.x,d.y);}}
+ uv=clamp(uv/max(z,.00001)*.5+.5,.5/shadow_resolution,1.0-.5/shadow_resolution);
+ return (float2(fmod(face,3.0),floor(face/3.0))+uv)/float2(3,2);
+}
+float shadowSample(float3 direction,float distance,float3 receiverDelta){
+ float2 data=shadow_map.Sample(point_sampler,cubeUV(direction)).rg;
+ float id=floor(data.y);if(id<.5||abs(id-receiver_id)<.25)return 0;
+ float denominator=dot(normalize(direction),plane_normal);
+ float comparison=abs(denominator)>.0001?dot(receiverDelta,plane_normal)/denominator:distance;
+ if(comparison<=0)return 0;
+ return step(data.x*max(light_range,1.0)+shadow_bias,comparison)*saturate(frac(data.y)*2.0);
+}
+float receiverShadow(float3 world){
+ float3 delta=world-light_position;float distance=max(length(delta),.00001);float3 direction=delta/distance;
+ if(shadow_opacity<=0)return 0;
+ float2 blocker=shadow_map.Sample(point_sampler,cubeUV(direction)).rg;
+ float blockerDistance=blocker.x*max(light_range,1.0);
+ // Search a low-cost neighborhood so soft penumbrae also extend beyond a hard silhouette.
+ float3 tangent=normalize(abs(direction.y)<.9?cross(direction,float3(0,1,0)):cross(direction,float3(1,0,0)));
+ float3 bitangent=cross(direction,tangent);
+ float search=min(.12,soft_radius/max(distance,1.0));float nearest=distance;
+ for(int k=0;k<8;k++){float angle=float(k)*2.39996323;float3 q=direction+(tangent*cos(angle)+bitangent*sin(angle))*search;float2 hit=shadow_map.Sample(point_sampler,cubeUV(q)).rg;float id=floor(hit.y);if(id>.5&&abs(id-receiver_id)>.25)nearest=min(nearest,hit.x*max(light_range,1.0));}
+ if(floor(blocker.y)>.5&&abs(floor(blocker.y)-receiver_id)>.25)nearest=min(nearest,blockerDistance);
+ float spread=soft_radius*max(distance-nearest,0.0)/max(nearest,1.0)/distance;
+ spread=min(spread,.2);
+ if(spread<.00001)return shadowSample(direction,distance,delta);
+ float result=0,total=0;
+ // A continuous disk filter in shared light space; every tap resolves its own cube face.
+ float noise=frac(sin(dot(floor(world*2.0),float3(12.9898,78.233,37.719)))*43758.5453)*6.2831853;
+ for(int i=0;i<48;i++){float t=(float(i)+.5)/48.0;float angle=float(i)*2.39996323+noise;float radius=sqrt(t)*spread;float weight=exp(-t*3.0);float3 q=direction+(tangent*cos(angle)+bitangent*sin(angle))*radius;result+=shadowSample(q,distance,delta)*weight;total+=weight;}
+ return result/max(total,.00001);
 }
 float4 rimSurface(float2 uv){
     if(uv.x<rim_crop.x||uv.y<rim_crop.y||uv.x>rim_crop.x+rim_crop.z||uv.y>rim_crop.y+rim_crop.w)return float4(0,0,0,0);
@@ -102,6 +141,7 @@ float4 PSDefault(VertData v) : TARGET {
         alpha*=.95;return float4(light_color*min(light_intensity,2.0)*alpha,alpha);
     }
     float3 world=plane_center+(v.uv.x-.5)*plane_right+(v.uv.y-.5)*plane_down;
+    if(pass_mode==6){float a=image.Sample(linear_sampler,uv_rect.xy+v.uv*uv_rect.zw).a*opacity;if(a<=.001)discard;float d=length(world-light_position)/max(light_range,1.0);return float4(min(d,.999999),caster_id+a*.5,0,1);}
     if(pass_mode==1) {
         return float4(0,0,0,saturate(casterAlpha(world,float2(0,0))));
     }
@@ -110,11 +150,12 @@ float4 PSDefault(VertData v) : TARGET {
     float4 tex=image.Sample(linear_sampler,uv);
     if(dof_radius>.01)tex=(tex*4.0+image.Sample(linear_sampler,uv+float2(blur.x,0))+image.Sample(linear_sampler,uv-float2(blur.x,0))+image.Sample(linear_sampler,uv+float2(0,blur.y))+image.Sample(linear_sampler,uv-float2(0,blur.y)))/8.0;
     float alpha=tex.a*opacity;
+    if(alpha<=.00001)discard;
     float3 rgb=tex.rgb/max(tex.a,.00001);
     if(pass_mode==0)return float4(colorFX(rgb*ambient,v.uv)*alpha,alpha);
     float3 ray=light_position-world;float distance=max(length(ray),.001);
     float attenuation=pow(saturate(1.0-distance/max(light_range,1.0)),light_falloff);
-    float3 visibility=lerp(float3(1,1,1),shadow_color,saturate(receiverShadow(v.uv)*shadow_opacity));
+    float3 visibility=lerp(float3(1,1,1),shadow_color,saturate(receiverShadow(world)*shadow_opacity));
     // Detect the pre-optics surface only. Local shadows/glows add alpha but
     // are never a surface contour for the stage rim light.
     float2 rimUV=(uv-rim_rect.xy)/rim_rect.zw;
