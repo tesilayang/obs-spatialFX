@@ -42,7 +42,7 @@ std::vector<std::string> topology(const std::vector<AssemblyInput>&input){
 }
 }
 std::string validateAssembly(const std::vector<AssemblyInput>&input){for(const auto&s:resolveAssembly(input))if(!s.valid)return s.error;return {};}
-std::vector<EvaluatedSurface> resolveAssembly(const std::vector<AssemblyInput>&input){
+std::vector<EvaluatedSurface> resolveAssembly(const std::vector<AssemblyInput>&input,const Camera*camera){
  auto errors=topology(input);std::vector<EvaluatedSurface> result(input.size());std::vector<bool> ready(input.size());std::unordered_map<std::string,size_t> ids;
  for(size_t i=0;i<input.size();++i)if(!input[i].instanceId.empty())ids.emplace(input[i].instanceId,i);
  std::function<void(size_t)> resolve=[&](size_t n){
@@ -50,15 +50,18 @@ std::vector<EvaluatedSurface> resolveAssembly(const std::vector<AssemblyInput>&i
   s.error=errors[n];
   if(!finite(i.plane.position)||!finite(i.plane.rotation)||!std::isfinite(i.plane.scaleX)||!std::isfinite(i.plane.scaleY)||!validNumber(i.width)||!validNumber(i.height)||i.width<=0||i.height<=0||!validNumber(b.depth)||!validNumber(b.worldWidth)||!validNumber(b.worldHeight)||!std::isfinite(b.anchorU)||!std::isfinite(b.anchorV)||b.anchorU<0||b.anchorU>1||b.anchorV<0||b.anchorV>1||int(b.role)<0||int(b.role)>int(SurfaceRole::Insert))s.error="装配几何包含无效数值";
   if(!std::isfinite(i.u0)||!std::isfinite(i.v0)||!std::isfinite(i.u1)||!std::isfinite(i.v1)||i.u0<0||i.v0<0||i.u1>1||i.v1>1||i.u0>=i.u1||i.v0>=i.v1)s.error="素材裁切区域无效";
+  if(b.facing.enabled&&!b.parentInstanceId.empty()&&b.role!=SurfaceRole::Insert)s.error="持续接边面不能自动朝向摄像机，请先解除关系";
   if(!s.error.empty()){s.valid=false;return;}
   if(b.worldWidth>0)s.plane.scaleX=b.worldWidth/i.width*i.plane.scaleX;
   if(b.worldHeight>0)s.plane.scaleY=b.worldHeight/i.height*i.plane.scaleY;
+  Vec3 facingFrame{},targetAnchor{};bool anchored=false;
   if(!b.parentInstanceId.empty()){
    const size_t parent=ids.at(b.parentInstanceId);resolve(parent);const auto&p=result[parent];if(!p.valid){s.valid=false;s.error=p.error;return;}
    if(b.role==SurfaceRole::Insert){
     EvaluatedSurface frame;frame.right=p.right;frame.down=p.normal;frame.normal=multiply(p.down,-1);
     s.contact=add(p.plane.position,transform(frame,{i.plane.position.x,0,i.plane.position.z}));
-    const auto targetAnchor=add(s.contact,multiply(frame.down,i.plane.position.y));
+    targetAnchor=add(s.contact,multiply(frame.down,i.plane.position.y));anchored=true;
+    facingFrame=rotationFromAxes(frame.right,frame.down,frame.normal);
     s.plane.rotation=composedRotation(frame,i.plane.rotation);
     s.plane.position=sub(targetAnchor,rotate({(b.anchorU-.5)*i.width*s.plane.scaleX,(b.anchorV-.5)*i.height*s.plane.scaleY,0},s.plane.rotation));
    }else{
@@ -72,6 +75,7 @@ std::vector<EvaluatedSurface> resolveAssembly(const std::vector<AssemblyInput>&i
     s.plane.position=add(p.plane.position,transform(p,offset));s.plane.rotation=composedRotation(p,rotation);
    }
   }
+  if(camera&&b.facing.enabled){const auto result=solveCameraFacing(s.plane,i.plane.rotation,facingFrame,*camera,b.facing,anchored,anchored?targetAnchor:s.plane.position,{(b.anchorU-.5)*i.width*s.plane.scaleX,(b.anchorV-.5)*i.height*s.plane.scaleY,0});s.plane=result.plane;s.warning=result.warning;}
   complete(s,b);if(b.role!=SurfaceRole::Insert||b.parentInstanceId.empty())s.contact=s.anchor;
  };for(size_t n=0;n<input.size();++n)resolve(n);return result;
 }

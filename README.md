@@ -4,11 +4,18 @@
 
 Windows x64 原生 OBS Dock 插件，使用 C++17 和 Qt6。把已有背景、人物和前景导入舞台，分配空间深度，再用时间轴驱动摄像机、图层、灯光与 FX。
 
-**当前版本：v3.7.0。兼容性验收：OBS 33.0.1。**
+**当前版本：v3.7.1。兼容性验收：OBS 33.0.1。**
 
-[下载 v3.7.0](https://github.com/tesilayang/obs-spatialFX/releases/tag/v3.7.0) · [安装包](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.0/OBS_Spatial_FX_V3.7.0_Setup.exe) · [离线 HTML 说明书](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.0/OBS_Spatial_FX_V3.7.0_Manual.html) · [对应源码 ZIP](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.0/OBS_Spatial_FX_V3.7.0_Source.zip)
+[下载 v3.7.1](https://github.com/tesilayang/obs-spatialFX/releases/tag/v3.7.1) · [安装包](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.1/OBS_Spatial_FX_V3.7.1_Setup.exe) · [离线 HTML 说明书（v3.7.0）](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.0/OBS_Spatial_FX_V3.7.0_Manual.html) · [对应源码 ZIP](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.1/OBS_Spatial_FX_V3.7.1_Source.zip)
 
-**v3.7.0 使用 schema7，旧版工程、舞台与动画不能载入。升级后需要新建舞台、重新布置素材与制作动画。** 安装器保留原配置文件；升级前请备份旧场景及媒体。
+**v3.7.1 沿用 v3.7.0 的 schema7，现有 v3.7.0 工程可继续使用，新增朝向功能默认关闭。** v3.7.0 之前的工程、舞台与动画不能载入。安装器保留原配置文件；升级前请备份场景及媒体。
+
+## v3.7.1：图层自动面向摄像机
+
+- 在“镜头与动画”的等比缩放旁开启“始终朝向摄像机”，图层按摄像机位置与自身中心的连线转向，镜头平移也会带动素材旋转。
+- 俯仰、偏航、翻滚分别开关；原有旋转参数和关键帧可叠加额外角度。
+- 插片转向时保持所属底板的槽位、离板高度和脚底锚点，支持不同插片使用不同底板。
+- 结构预览、遮挡、灯光绑定和阴影统一使用转向后的空间位置；朝向设置支持撤销、复制和工程保存。
 
 ## v3.7.0：准确拼接空间
 
@@ -27,7 +34,7 @@ Windows x64 原生 OBS Dock 插件，使用 C++17 和 Qt6。把已有背景、�
 | 模块 | 可以完成的工作 |
 |---|---|
 | 镜头与动画 | 导入已有 OBS 来源；同源多实例；XYZ、旋转、缩放、透明度、摄像机视野角、目标与环绕 |
-| 空间装配 | 多底板、插片落板、箱体接边、世界尺寸、锚点、四视图与浮动结构窗口 |
+| 空间装配 | 多底板、插片落板、箱体接边、世界尺寸、锚点、摄像机朝向与三轴选择、四视图与浮动结构窗口 |
 | 时间轴 | 摄像机、图层、灯光、FX 与程序对象参数轨；记录、自动关键帧、复制粘贴、拖帧、锁定、撤销重做 |
 | 曲线 | 线性、缓入、缓出、缓入缓出、保持与贝塞尔；精确秒数、实际参数值、旋转圈数 |
 | 节拍 | 分析已有音频 BPM；按拍长比例和最小秒数预览候选点，采样已有运动写入关键帧 |
@@ -73,7 +80,7 @@ FX 初始为空：点“＋”选择已导入实例，再打开大组和子功�
 
 ## 安装与第一个镜头
 
-1. 下载运行 `OBS_Spatial_FX_V3.7.0_Setup.exe`，安装前关闭所有 OBS。
+1. 下载运行 `OBS_Spatial_FX_V3.7.1_Setup.exe`，安装前关闭所有 OBS。
 2. 常规版正常启动；便携版使用安装器创建的便携启动入口。
 3. 在 OBS“停靠窗口”打开 **OBS Spatial FX**，选场景并新建舞台。
 4. 在“镜头与动画”导入已有素材，0 秒摆布局；需要箱体时在“图层结构”设置用途与参考面。
@@ -90,20 +97,15 @@ FX 初始为空：点“＋”选择已导入实例，再打开大组和子功�
 |---|---|
 | 系统 | Windows 10 22H2 x64，build 19045 |
 | CPU / GPU | AMD Ryzen 7 5800X / Radeon RX 6900 XT |
-| 驱动 | 32.0.21045.20006 |
+| 驱动 | 32.0.21045.29003 |
 | OBS / 图形 | OBS 33.0.1，D3D11 |
 | 编译 | VS2022 MSVC 19.44.35229.0，C++17，UTF-8 `/utf-8` |
 | Qt | Qt6；实测运行时 6.11.1 |
 | 构建 | CMake 4.4.5、Ninja、Python 3.12+ |
 
-v3.7.0 完成 15 项关联 CTest、117 项原生 OBS 检查与 18 组 1080p60 性能测试。各组采样至少 60 秒，均零渲染丢帧，预热后缓存分配稳定。
+v3.7.1 已在上述开发机完成摄像机朝向、插片约束、关联光影与保存重启的专项验证。不同硬件和效果组合的资源占用不同，未测电功率，不承诺其他设备具有相同能耗。
 
-| 测试负载 | OBS 渲染平均耗时 | OBS CPU | 时长 |
-|---|---:|---:|---:|
-| 32 静态层、四灯软影 | 1.329 ms | 0.95% | 61 秒 |
-| 32 动态透明层、四灯软影 | 3.768 ms | 2.23% | 62 秒 |
-
-数据对应上述开发机的 OBS 进程和测试场景。未测电功率；不承诺其他设备具有相同资源占用或能耗。集显、NVIDIA 实机、Windows 11、本轮真实 Spout / NDI 发送端、互联网推流与数小时长测为 NOT RUN；3 项原生物理界面操作保留 NOT RUN。条件、命令、状态和载荷哈希见[测试报告](docs/v3.7.0/TEST_REPORT.md)。
+已知问题：本机一次长会话退出时出现 AMD D3D11 驱动异常，后续两次退出正常，根因仍待确认。完整测试报告、截图及日志保留在本地。
 
 ### 容量与处理边界
 
@@ -132,7 +134,7 @@ python tools/prepare_sdk.py "你的 OBS 安装目录"
 & tools/test.cmd
 ```
 
-参见[构建说明](BUILDING.md)、[坐标约定](docs/architecture/SPATIAL_COORDINATE_CONTRACT.md)、[实施记录](docs/v3.7.0/IMPLEMENTATION.md)与[开发交付标准](DEVELOPMENT_STANDARDS.md)。`build/`、`dist/`、`work/`、SDK 和缓存不入 Git；安装包、源码快照及校验值通过 Release 下载。QA 驱动只用于隔离测试。
+参见[构建说明](BUILDING.md)、[坐标约定](docs/architecture/SPATIAL_COORDINATE_CONTRACT.md)、[实施记录](docs/v3.7.1/IMPLEMENTATION.md)与[开发交付标准](DEVELOPMENT_STANDARDS.md)。`build/`、`dist/`、`work/`、SDK 和缓存不入 Git；安装包、源码快照及校验值通过 Release 下载。QA 驱动只用于隔离测试。
 
 报告问题请提供版本、硬件与驱动、复现步骤及去除私人信息后的 OBS 日志。
 

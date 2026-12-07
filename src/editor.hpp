@@ -66,6 +66,7 @@ private:
  struct Field {QWidget*row;QCheckBox*animated;QDoubleSpinBox*value;QPushButton*diamond;};std::map<std::string,Field> fields;
  QComboBox*objectChoice=nullptr,*interpolation=nullptr,*rotationMode=nullptr,*mediaChoice=nullptr,*beatRatio=nullptr,*curveChoice=nullptr;
  QCheckBox*orbitMode=nullptr,*lookAt=nullptr,*lock=nullptr,*scaleLock=nullptr,*mediaLink=nullptr;
+ QCheckBox *facing=nullptr,*facingPitch=nullptr,*facingYaw=nullptr,*facingRoll=nullptr;QWidget*facingAxes=nullptr;
  QWidget*orbitGroup=nullptr;QPushButton*autoKey=nullptr,*positionLock=nullptr;std::string curveParameter;spatial::TimeUs selectedKeyTime=0;
  QWidget*geometryGroup=nullptr;QCheckBox*geometryVisible=nullptr;QDoubleSpinBox*geometryDepth=nullptr;
  QLabel*state=nullptr,*length=nullptr,*audioStatus=nullptr;QDoubleSpinBox*playhead=nullptr,*keyTime=nullptr,*keyValue=nullptr,*outX=nullptr,*outY=nullptr,*inX=nullptr,*inY=nullptr;

@@ -23,7 +23,7 @@ EvaluatedScene evaluateSceneAt(const StageModel&m,TimeUs t,const std::vector<Sou
   else if(l.boundsType&&l.boundsWidth>0&&l.boundsHeight>0){SourceTransform bounds=l.importTransform;bounds.left=l.cropLeft;bounds.right=l.cropRight;bounds.top=l.cropTop;bounds.bottom=l.cropBottom;bounds.scaleX=bounds.scaleY=1;bounds.boundsType=l.boundsType;bounds.boundsWidth=l.boundsWidth;bounds.boundsHeight=l.boundsHeight;crop=sourceLayout(w,h,bounds);p.scaleX*=crop.scaleX;p.scaleY*=crop.scaleY;}
   AssemblyInput input;input.instanceId=l.instanceId;input.binding=l.assembly;input.plane=p;input.width=crop.width;input.height=crop.height;input.u0=std::clamp(double(crop.left)/w,0.0,1.0);input.v0=std::clamp(double(crop.top)/h,0.0,1.0);input.u1=std::clamp(1-double(crop.right)/w,0.0,1.0);input.v1=std::clamp(1-double(crop.bottom)/h,0.0,1.0);input.cropLeft=crop.left;input.cropRight=crop.right;input.cropTop=crop.top;input.cropBottom=crop.bottom;inputs.push_back(std::move(input));
  }
- e.surfaces=resolveAssembly(inputs);
+ e.surfaces=resolveAssembly(inputs,&e.camera);
  for(size_t i=0;i<e.surfaces.size();++i){auto&s=e.surfaces[i];const auto&l=m.layers[i];if(!l.assembly.parentInstanceId.empty()&&l.assembly.role!=SurfaceRole::Insert){const auto&a=e.authoring[i].plane;if(std::abs(a.position.x)+std::abs(a.position.y)+std::abs(a.position.z)+std::abs(a.rotation.x)+std::abs(a.rotation.y)+std::abs(a.rotation.z)>1e-7||std::abs(a.scaleX-1)+std::abs(a.scaleY-1)>1e-7){s.valid=false;s.error="持续接边与位姿或缩放动画冲突，请先解除接边";}}
  }
  for(size_t pass=0;pass<m.layers.size();++pass)for(size_t i=0;i<m.layers.size();++i)if(e.surfaces[i].valid&&!m.layers[i].assembly.parentInstanceId.empty())for(size_t parent=0;parent<m.layers.size();++parent)if(m.layers[parent].instanceId==m.layers[i].assembly.parentInstanceId&&!e.surfaces[parent].valid){e.surfaces[i].valid=false;e.surfaces[i].error=e.surfaces[parent].error;break;}
@@ -61,13 +61,17 @@ void clearSpatialTracks(StageModel&m,size_t index){
  m.motionBlocks.erase(std::remove_if(m.motionBlocks.begin(),m.motionBlocks.end(),[](const auto&b){return b.channels.empty();}),m.motionBlocks.end());
  for(auto&p:m.presetInstances)p.generatedTracks.erase(std::remove_if(p.generatedTracks.begin(),p.generatedTracks.end(),[&](const auto&t){return t.targetId==l.instanceId&&spatialParameter(t.parameter);}),p.generatedTracks.end());
 }
-void bakePose(StageModel&m,size_t index,const EvaluatedSurface&s,TimeUs t){
+void bakePose(StageModel&m,size_t index,const EvaluatedSurface&s,TimeUs t,const Camera&camera){
  auto&l=m.layers[index];l.assembly.parentInstanceId.clear();l.plane=s.plane;l.plane.scaleX=std::copysign(1.0,s.plane.scaleX);l.plane.scaleY=std::copysign(1.0,s.plane.scaleY);l.assembly.worldWidth=s.worldWidth;l.assembly.worldHeight=s.worldHeight;l.followSourceSize=false;l.boundsType=0;
  l.cropLeft=s.cropLeft;l.cropRight=s.cropRight;l.cropTop=s.cropTop;l.cropBottom=s.cropBottom;
  // Keep current FX active without applying the same current-frame transform twice.
  Layer fx;fx.fx=evaluateLayerFx(m,index,t,true);applyFxGeometry(fx,toSeconds(t),m.camera);
  l.plane.position=sub(l.plane.position,fx.plane.position);
- const Vec3 undo{0,0,-fx.plane.rotation.z};l.plane.rotation=rotationFromAxes(rotate(rotate({1,0,0},s.plane.rotation),undo),rotate(rotate({0,1,0},s.plane.rotation),undo),rotate(rotate({0,0,1},s.plane.rotation),undo));
+ if(l.assembly.facing.enabled&&(l.assembly.facing.pitch||l.assembly.facing.yaw||l.assembly.facing.roll)){
+  const auto automatic=solveCameraFacing(s.plane,{}, {},camera,l.assembly.facing,false,s.plane.position,{});
+  if(automatic.warning.empty())l.plane.rotation=rotationFromAxes(inverseRotate(rotate({1,0,0},s.plane.rotation),automatic.plane.rotation),inverseRotate(rotate({0,1,0},s.plane.rotation),automatic.plane.rotation),inverseRotate(rotate({0,0,1},s.plane.rotation),automatic.plane.rotation));
+  l.plane.rotation.z-=fx.plane.rotation.z;
+ }else {const Vec3 undo{0,0,-fx.plane.rotation.z};l.plane.rotation=rotationFromAxes(rotate(rotate({1,0,0},s.plane.rotation),undo),rotate(rotate({0,1,0},s.plane.rotation),undo),rotate(rotate({0,0,1},s.plane.rotation),undo));}
  if(std::abs(fx.plane.scaleX)>1e-8)l.plane.scaleX/=fx.plane.scaleX;if(std::abs(fx.plane.scaleY)>1e-8)l.plane.scaleY/=fx.plane.scaleY;
  l.defaultPlane=l.plane;l.hasDefault=true;
 }
@@ -83,14 +87,14 @@ std::string detachLayer(StageModel&m,size_t index,TimeUs t,const std::vector<Sou
  if(lockedSpatial(m.layers[index]))return "图层或受影响空间轨道已锁定";
  if(hasSpatialAnimation(m,index)&&!clear)return "此操作会改变动画坐标空间；请清除受影响的空间轨道或取消";
  const auto e=evaluateSceneAt(m,t,sizes);if(auto error=invalidSurface(e,index);!error.empty())return error;
- StageModel next=m;if(clear)clearSpatialTracks(next,index);bakePose(next,index,e.surfaces[index],t);m=std::move(next);return {};
+ StageModel next=m;if(clear)clearSpatialTracks(next,index);bakePose(next,index,e.surfaces[index],t,e.camera);m=std::move(next);return {};
 }
 std::string detachChildren(StageModel&m,const std::string&parentId,TimeUs t,const std::vector<SourceSize>&sizes,bool clear){
  StageModel next=m;const auto e=evaluateSceneAt(m,t,sizes);
  for(size_t i=0;i<m.layers.size();++i)if(!parentId.empty()&&m.layers[i].assembly.parentInstanceId==parentId){
   if(lockedSpatial(m.layers[i]))return "受影响图层或空间轨道已锁定";
   if(hasSpatialAnimation(m,i)&&!clear)return "受影响插片含空间动画；请清除受影响轨道或取消删除";
-  if(auto error=invalidSurface(e,i);!error.empty())return error;if(clear)clearSpatialTracks(next,i);bakePose(next,i,e.surfaces[i],t);
+  if(auto error=invalidSurface(e,i);!error.empty())return error;if(clear)clearSpatialTracks(next,i);bakePose(next,i,e.surfaces[i],t,e.camera);
  }m=std::move(next);return {};
 }
 std::string attachLayer(StageModel&m,size_t index,const std::string&parentId,SurfaceRole role,TimeUs t,const std::vector<SourceSize>&sizes,bool clear){

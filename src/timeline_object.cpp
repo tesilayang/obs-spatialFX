@@ -28,6 +28,7 @@ std::vector<TimelineParameter> objectParameters(const StageModel&m,int h){
  }
  for(const auto&p:parameters()){std::string id=p.id;bool valid=h==-2?(id=="sx"||id=="sy"||id=="opacity"):h==-1?(id!="sx"&&id!="sy"&&id!="opacity"):(id=="x"||id=="y"||id=="z"||id=="rx"||id=="ry"||id=="rz"||id=="sx"||id=="sy"||id=="opacity");if(valid)add(p.id,p.label,p.minimum,p.maximum,p.sliderMin,p.sliderMax);}
  if(h>=0&&size_t(h)<m.layers.size()){const auto&a=m.layers[size_t(h)].assembly;const bool bound=!a.parentInstanceId.empty();for(auto&p:out){if(bound&&a.role==SurfaceRole::Insert){if(p.id=="x")p.label="板内左右 X";else if(p.id=="y")p.label="离板局部 Y（负值向上）";else if(p.id=="z")p.label="板内前后 Z";else if(p.id=="rx"||p.id=="ry"||p.id=="rz")p.label="相对"+p.label;}else if(!bound&&(p.id=="x"||p.id=="y"||p.id=="z"))p.label="世界"+p.label;}}
+ if(h>=0&&size_t(h)<m.layers.size()){const auto&f=m.layers[size_t(h)].assembly.facing;if(f.enabled)for(auto&p:out){if(p.id=="rx"&&f.pitch)p.label="额外俯仰 / X°";if(p.id=="ry"&&f.yaw)p.label="额外偏航 / Y°";if(p.id=="rz"&&f.roll)p.label="额外翻滚 / Z°";}}
  return out;
 }
 std::optional<TimelineParameter> objectParameter(const StageModel&m,int h,const std::string&id){for(auto&p:objectParameters(m,h))if(p.id==id)return p;return {};}

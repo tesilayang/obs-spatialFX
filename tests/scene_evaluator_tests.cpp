@@ -9,6 +9,7 @@
 using namespace spatial;
 void check(bool b,const char*s){if(!b){std::cerr<<"FAIL "<<s<<'\n';std::exit(1);}}
 bool same(Vec3 a,Vec3 b){return std::hypot(std::hypot(a.x-b.x,a.y-b.y),a.z-b.z)<1e-6;}
+#include "camera_facing_evaluator.inc"
 void assemblyEvaluationChecks(){
  StageModel m;Layer wall;wall.sourceUuid="wall-source";wall.instanceId="wall";wall.assembly.role=SurfaceRole::Background;wall.importWidth=1000;wall.importHeight=600;wall.cropLeft=100;wall.cropRight=100;wall.plane.position.z=900;
  Layer floor;floor.sourceUuid="floor-source";floor.instanceId="floor";floor.assembly.role=SurfaceRole::Floor;floor.assembly.parentInstanceId="wall";floor.assembly.depth=500;floor.importWidth=960;floor.importHeight=540;
@@ -35,6 +36,13 @@ void assemblyEvaluationChecks(){
  for(const SourceSize size:std::vector<SourceSize>{{640,360},{1080,1920},{1920,1080}}){const auto current=evaluateSceneAt(resize,0,{size});const auto crop=sourceLayout(size.width,size.height,source.importTransform);check(current.surfaces[0].width==crop.width&&current.surfaces[0].height==crop.height,"runtime source dimensions resolve one authoritative crop");auto corners=spatial::corners(current.world[0].plane,crop.width,crop.height);for(size_t n=0;n<4;++n)check(same(corners[n],current.surfaces[0].corners[n]),"runtime surface corners match final world plane and effective pixels");}
 }
 int main(){
+ facingEvaluationChecks();
+ {
+  StageModel m;Layer l;l.instanceId="facing-test";l.sourceUuid="image";l.importWidth=300;l.importHeight=600;m.layers={l};m.camera.position={800,-350,-1500};
+  auto*d=modelData(m);auto*layers=obs_data_get_array(d,"layers");auto*item=obs_data_array_item(layers,0);obs_data_set_bool(item,"camera_facing",true);obs_data_set_bool(item,"facing_pitch",true);obs_data_set_bool(item,"facing_yaw",true);obs_data_release(item);obs_data_set_array(d,"layers",layers);obs_data_array_release(layers);m=readModel(d);obs_data_release(d);
+  const auto e=evaluateSceneAt(m,0);auto ray=sub(e.surfaces[0].plane.position,e.camera.position);ray=multiply(ray,1/std::sqrt(dot(ray,ray)));
+  check(dot(e.surfaces[0].normal,ray)>1-1e-10,"camera translation rotates enabled layer toward actual camera point");
+ }
  assemblyEvaluationChecks();
  Plane shadowReceiver;shadowReceiver.position.z=500;
  auto penumbra=shadowBlurRadius(shadowReceiver,{0,0,0},{0,0,-500},100,2000,1000);
