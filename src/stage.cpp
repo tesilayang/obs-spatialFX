@@ -8,6 +8,11 @@
 #include "presets/graphics.hpp"
 #include "spatial_occlusion.hpp"
 #include "shadow_cube.hpp"
+#include "material_normal_gpu.hpp"
+#include "light_beam.hpp"
+#include "particle_renderer.hpp"
+#include "temporal_echo.hpp"
+#include "echo_composite.hpp"
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <graphics/vec2.h>
@@ -41,6 +46,7 @@ struct WeakSource {
 };
 struct Snapshot {
     StageModel model;
+    uint64_t revision=0;
     std::vector<std::unique_ptr<WeakSource>> sources;std::unique_ptr<WeakSource> media;
 };
 struct Cache {std::string uuid;gs_texrender_t *texture=nullptr;uint32_t width=0,height=0;uint64_t frame=UINT64_MAX;};
@@ -52,9 +58,14 @@ struct Stage {
     std::atomic<uint32_t> readers{0};
     std::vector<Snapshot*> retired; // Only touched by serialized update/destroy callbacks.
     std::atomic<uint32_t> width{1920},height{1080};
-    std::array<Cache,32> cache;
+    std::array<Cache,32> cache,echoOwnerCache;
     std::unique_ptr<FxRenderer> fx=std::make_unique<FxRenderer>();
     std::unique_ptr<presets::GraphicsRenderer> graphics=std::make_unique<presets::GraphicsRenderer>();
+    std::unique_ptr<ParticleRenderer> particles=std::make_unique<ParticleRenderer>();
+    std::unique_ptr<EchoComposite> echoComposite=std::make_unique<EchoComposite>();
+    std::unique_ptr<EchoRenderer> echoes=std::make_unique<EchoRenderer>();
+    uint64_t echoOutputFrame=UINT64_MAX,echoOutputRevision=0;
+    std::unique_ptr<MaterialNormalGpu> normals=std::make_unique<MaterialNormalGpu>();
     struct MotionCache {std::string instance;Projected previous{},current{};uint64_t frame=0,epoch=0;bool valid=false;};
     std::array<MotionCache,32>motion;double effectEpoch=0;FxPlaybackClock effectClock;
     gs_effect_t *effect=nullptr;gs_vertbuffer_t *vertices=nullptr;gs_texture_t *white=nullptr;gs_texrender_t *composite=nullptr;
@@ -89,7 +100,8 @@ void applySettings(void *data,obs_data_t *settings){
         next->model.light.enabled=false;next->model.fx={};
 #endif
         if(next->model.mediaLinked){auto*media=obs_get_source_by_uuid(next->model.mediaUuid.c_str());next->media=std::make_unique<WeakSource>(media);obs_source_release(media);}
-        auto *old=s.published.load();const auto oldIds=activeIds(old);std::unordered_set<std::string> activated,rejected;
+        auto *old=s.published.load();next->revision=old?old->revision+1:1;
+        const auto oldIds=activeIds(old);std::unordered_set<std::string> activated,rejected;
         const auto required=fxCaptureLayers(next->model.layers);size_t layerIndex=0;
         for(auto &layer:next->model.layers){
             auto *source=obs_get_source_by_uuid(layer.sourceUuid.c_str());
@@ -178,6 +190,7 @@ bool fragmentGeometry(Stage &s,const SurfacePolygon&piece,const Camera &camera,u
 }
 bool geometry(Stage &s,const std::array<Vec3,4>&points,const Camera &camera,const StageModel &m){return fragmentGeometry(s,clipSurfaceNear(surfaceQuad(0,0,0,points),camera),camera,m.width,m.height);}
 void draw(Stage &s,gs_texture_t *texture,int mode){
+    for(size_t n=0;n<gs_effect_get_num_params(s.effect);++n){auto*p=gs_effect_get_param_by_idx(s.effect,n);gs_effect_param_info info{};gs_effect_get_param_info(p,&info);if(info.type==GS_SHADER_PARAM_TEXTURE&&!gs_effect_get_val_size(p))gs_effect_set_texture(p,s.white);}
     gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"image"),texture);
     gs_effect_set_int(gs_effect_get_param_by_name(s.effect,"pass_mode"),mode);
     while(gs_effect_loop(s.effect,"Draw"))gs_draw(s.triangles?GS_TRIS:GS_TRISTRIP,0,s.vertexCount);
@@ -215,20 +228,35 @@ void render(void *data,gs_effect_t*){
     const double fxTime=effectClock.elapsed;
     s.effectTime.store(fxTime);
     const auto evaluated=evaluateSceneAt(m,toTime(time),sourceSizes,evaluate,fxTime);const auto camera=evaluated.camera;
-    const auto widescreen=stageWidescreen(m,&evaluated);
+    const auto widescreen=stageWidescreen(m,&evaluated,toTime(time));
+    auto drawOutput=[&]{
+        gs_blend_state_push();gs_enable_blending(true);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);flatGeometry(s,m.width,m.height);
+        if(!widescreen.enabled){
+            auto*vb=gs_vertexbuffer_get_data(s.vertices);for(size_t i=0;i<4;++i){vb->points[i].x=float(m.width*.5+(vb->points[i].x-m.width*.5)*evaluated.outputScaleX);vb->points[i].y=float(m.height*.5+(vb->points[i].y-m.height*.5)*evaluated.outputScaleY);}gs_vertexbuffer_flush(s.vertices);
+        }
+        vec4param(s.effect,"output_transform",widescreen.enabled?evaluated.outputScaleX:1,widescreen.enabled?evaluated.outputScaleY:1,widescreen.enabled?widescreen.visibleFraction:1,widescreen.transparent?1:0);
+        scalar(s.effect,"widescreen_amount",widescreen.enabled?widescreen.amount:0);scalar(s.effect,"opacity",evaluated.outputOpacity);
+        draw(s,gs_texrender_get_texture(s.composite),4);gs_load_vertexbuffer(nullptr);gs_blend_state_pop();
+    };
+    // OBS may request this same output frame again for another view. Submitting
+    // its history already recycled the oldest slot, so replay the completed image.
+    if(s.echoOutputFrame==frame&&s.echoOutputRevision==read.value->revision){
+        drawOutput();s.renders.fetch_add(1);s.renderNanoseconds.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count()));return;
+    }
     const bool composite=true; // Own depth attachment; never clear or write the host scene depth.
     if(composite){gs_texrender_reset(s.composite);if(!gs_texrender_begin(s.composite,m.width,m.height))return;struct vec4 clear;vec4_zero(&clear);gs_clear(GS_CLEAR_COLOR|GS_CLEAR_DEPTH,&clear,1,0);gs_ortho(0,float(m.width),0,float(m.height),-100,100);}
     uint32_t missing=0;
     gs_blend_state_push();gs_enable_blending(true);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);
     const auto cull=gs_get_cull_mode();gs_set_cull_mode(GS_NEITHER);
     std::array<size_t,32> order{};std::array<uint64_t,32>contentKeys{};std::array<double,32> widths{},heights{};std::array<uint32_t,32> sourceWidths{},sourceHeights{};std::array<Plane,32> planes{};size_t count=0;std::array<Layer,32> drawLayers{};
-    auto evaluatedLayers=m.layers;for(size_t i=0;i<evaluatedLayers.size();++i)evaluatedLayers[i].fx=evaluated.layerFx[i];
-    const auto required=fxCaptureLayers(evaluatedLayers);std::vector<gs_texture_t*>raw(m.layers.size(),nullptr);
+    auto evaluatedLayers=m.layers;for(size_t i=0;i<evaluatedLayers.size();++i){evaluatedLayers[i].fx=evaluated.layerFx[i];for(const auto&track:m.layers[i].animation)if(track.first.rfind("material.",0)==0)if(auto*v=materialNormalValue(evaluatedLayers[i].material,track.first))*v=evaluatedValue(m,int(i),track.first,toTime(time),evaluate);}
+    s.fx->beginFrame(evaluatedLayers);
+    const auto required=fxCaptureLayers(evaluatedLayers);std::vector<gs_texture_t*>raw(m.layers.size(),nullptr),normalTextures(m.layers.size(),nullptr);
     for(size_t i=0;i<m.layers.size();++i){
         Layer l=evaluatedLayers[i];l.plane=evaluated.authoring[i].plane;l.opacity=evaluated.authoring[i].opacity;planes[i]=evaluated.world[i].plane;if(!required[i])continue;
         auto *source=read.value->sources[i]->get();if(!source){++missing;continue;}
         const uint32_t w=obs_source_get_width(source),h=obs_source_get_height(source);
-        const auto&weak=*read.value->sources[i];const auto revision=weak.revision.load(std::memory_order_relaxed);
+        const auto&weak=*read.value->sources[i];const bool stableNormal=weak.stableAlpha&&obs_source_filter_count(source)==0;const auto revision=weak.revision.load(std::memory_order_relaxed);
         // OBS exposes no texture revision for live inputs. Dynamic/filtered sources stay frame-dirty;
         // static image files also refresh once a second for the image source's silent disk reload.
         contentKeys[i]=(weak.stableAlpha&&revision==0&&obs_source_filter_count(source)==0)?frame/1000000000ULL:frame;
@@ -254,6 +282,10 @@ void render(void *data,gs_effect_t*){
         }
         obs_source_release(source);if(!gs_texrender_get_texture(cache.texture)){++missing;continue;}
         raw[i]=gs_texrender_get_texture(cache.texture);
+        FxRenderContext sampling;sampling.frame=frame;sampling.elapsed=fxTime;sampling.historyEpoch=effectClock.epoch;sampling.advanceHistory=effectClock.advance;
+        raw[i]=s.fx->prepareSource(l,raw[i],sampling);
+        if(const auto*d=fxDefinition("FX14.0"))if(const auto*f=activeFx(l.fx,*d))contentKeys[i]=uint64_t(std::floor(fxTime*std::clamp(f->values[0],1.,60.)))^(effectClock.epoch*0x9e3779b97f4a7c15ULL);
+
         if(!l.visible||!l.enabled||l.opacity<=0)continue;
         drawLayers[i]=l;
         const auto&surface=evaluated.surfaces[i];if(!surface.valid)continue;
@@ -262,18 +294,20 @@ void render(void *data,gs_effect_t*){
         sourceWidths[i]=w;sourceHeights[i]=h;widths[i]=(surface.u1-surface.u0)*w;heights[i]=(surface.v1-surface.v0)*h;planes[i]=surface.plane;
         // Cover fitting changes the sampled source rectangle, while world corners stay exact.
         planes[i].scaleX*=surface.width/widths[i];planes[i].scaleY*=surface.height/heights[i];order[count++]=i;
+        // Full-source UV remains the normal-map domain, including crops and cover fitting.
+        const uint64_t normalContent=stableNormal&&!activeFx(l.fx,*fxDefinition("FX14.0"))?revision:contentKeys[i];
+        normalTextures[i]=s.normals->process(i,l.instanceId,raw[i],normalContent,l.material,std::abs(sourceWidths[i]*planes[i].scaleX),std::abs(sourceHeights[i]*planes[i].scaleY),surface.u0,surface.v0,surface.u1,surface.v1,s.effect);
     }
     // Capture every input before resolving references; forward references never read stale surfaces.
     std::vector<gs_texture_t*>textures(m.layers.size(),nullptr),casterTextures(m.layers.size(),nullptr);
     std::array<double,32>paddingX{},paddingY{};
-    s.fx->beginFrame(evaluatedLayers);
     std::array<bool,32> drawn{};for(size_t n=0;n<count;++n)drawn[order[n]]=true;
     // Hidden/missing frames break the motion history; reappearing is not motion.
     for(size_t i=0;i<s.motion.size();++i)if(!drawn[i])s.motion[i]={};
     for(size_t n=0;n<count;++n){const auto i=order[n];auto&motion=s.motion[i];auto center=project(planes[i].position,camera,m.width,m.height);
       if(motion.instance!=m.layers[i].instanceId){motion={};motion.instance=m.layers[i].instanceId;}
       if(motion.frame!=frame){motion.previous=motion.current;motion.valid=motion.frame!=0&&motion.epoch==effectClock.epoch;motion.current=center;motion.frame=frame;motion.epoch=effectClock.epoch;}
-      FxRenderContext context;context.frame=frame;context.elapsed=fxTime;context.width=s.cache[i].width;context.height=s.cache[i].height;context.position=planes[i].position;
+      FxRenderContext context;context.normalTexture=normalTextures[i];context.frame=frame;context.elapsed=fxTime;context.width=s.cache[i].width;context.height=s.cache[i].height;context.position=planes[i].position;
       context.historyEpoch=effectClock.epoch;context.advanceHistory=effectClock.advance;context.timelineClock=evaluate;
       context.sourceWidth=sourceWidths[i];context.sourceHeight=sourceHeights[i];
       context.right=multiply(rotate({1,0,0},planes[i].rotation),sourceWidths[i]*planes[i].scaleX);context.down=multiply(rotate({0,1,0},planes[i].rotation),sourceHeights[i]*planes[i].scaleY);context.normal=rotate({0,0,-1},planes[i].rotation);
@@ -297,8 +331,28 @@ void render(void *data,gs_effect_t*){
             casterTextures[i]=s.graphics->mask(i+32,casterTextures[i],receiver,evaluated.geometries,camera,m.width,m.height);
         }else casterTextures[i]=textures[i];
     }
+    std::array<double,16> generatorOpacity{};
+    for(size_t i=0;i<std::min(m.generators.size(),generatorOpacity.size());++i){
+        const auto& g=m.generators[i];
+        if(!g.enabled)continue;
+        if(g.ownerInstanceId.empty()){generatorOpacity[i]=1;continue;}
+        if(const auto* owner=generatorOwner(m,g);owner&&layerGeneratorsEnabled(*owner)){
+            const auto idx=size_t(owner-m.layers.data());
+            if(idx<drawn.size()&&drawn[idx])generatorOpacity[i]=evaluated.world[idx].opacity;
+        }
+    }
+    const auto generators=s.particles->render(m.generators,generatorOpacity,toTime(fxTime),evaluated.surfaces,camera,evaluate);
+    obs_video_info outputInfo{};double outputFps=60;if(obs_get_video_info(&outputInfo)&&outputInfo.fps_den)outputFps=double(outputInfo.fps_num)/outputInfo.fps_den;
+    s.echoes->beginFrame(frame,effectClock.epoch,effectClock.advance,fxTime,outputFps);
+    std::vector<EchoCapture>echoCaptures;std::vector<EchoDrawable>echoes;std::vector<size_t>echoOwners;
+    for(size_t n=0;n<count;++n){const auto i=order[n];const auto&l=drawLayers[i];for(const auto&f:l.fx.effects)if(f.id=="FX01.7"&&f.values[4]<.5&&fxEnabled(l.fx,f)){
+      EchoCapture c;c.instanceId=l.instanceId+"."+f.instanceId;c.sourceId=l.sourceUuid;c.texture=textures[i]?textures[i]:raw[i];c.plane=planes[i];c.width=widths[i]+2*paddingX[i];c.height=heights[i]+2*paddingY[i];c.opacity=l.opacity;const double sw=sourceWidths[i]+2*paddingX[i],sh=sourceHeights[i]+2*paddingY[i];c.uv={double(l.cropLeft)/sw,double(l.cropTop)/sh,1-double(l.cropRight)/sw,1-double(l.cropBottom)/sh};c.effect=&f;
+      auto history=s.echoes->history(c);echoOwners.insert(echoOwners.end(),history.size(),i);echoes.insert(echoes.end(),history.begin(),history.end());echoCaptures.push_back(c);
+    }}
     std::array<Light,4> lights{};size_t lightCount=0;
-    auto resolveLight=[&](Light&light){if(light.bindUuid.empty()&&light.bindInstanceId.empty())return true;for(size_t i=0;i<m.layers.size();++i)if(lightMatchesLayer(light,m.layers[i])&&evaluated.surfaces[i].valid){light.position=bindPosition(light.position,evaluated.world[i].plane);return true;}return false;};
+    auto resolveLight=[&](Light&light){if(light.bindUuid.empty()&&light.bindInstanceId.empty())return true;for(size_t i=0;i<m.layers.size();++i)if(lightMatchesLayer(light,m.layers[i])&&evaluated.surfaces[i].valid){const auto&parent=evaluated.world[i].plane;light.position=bindPosition(light.position,parent);const auto right=rotate(rotate({1,0,0},light.rotation),parent.rotation),down=rotate(rotate({0,1,0},light.rotation),parent.rotation),forward=rotate(rotate({0,0,1},light.rotation),parent.rotation);light.rotation=rotationFromAxes(right,down,forward);return true;}return false;};
+    auto spotFrame=[&](const Light&light){Vec3 target=light.target;bool aim=light.targetEnabled;if(aim&&!light.targetInstanceId.empty()){aim=false;for(size_t i=0;i<m.layers.size();++i)if(m.layers[i].instanceId==light.targetInstanceId&&evaluated.surfaces[i].valid){target=bindPosition(light.target,evaluated.surfaces[i].plane);aim=true;break;}}const auto direction=sub(target,light.position);return spotlightFrame(light.rotation,light.coneRotation,aim?&direction:nullptr);};
+    auto spotParams=[&](const Light&light){const auto f=spotFrame(light);scalar(s.effect,"light_type",light.type);vec3param(s.effect,"spot_right",f.right);vec3param(s.effect,"spot_down",f.down);vec3param(s.effect,"spot_forward",f.forward);vec4param(s.effect,"spot_cone",spotlightTangent(light.coneX),spotlightTangent(light.coneLinked?light.coneX:light.coneY),light.coneSoftness,0);};
     auto addLight=[&](Light light){
         if(!m.fx.enabled||!light.enabled)return;
         if(!resolveLight(light))return;
@@ -310,11 +364,15 @@ void render(void *data,gs_effect_t*){
     const double ambientScale=ambientSum>2?2/ambientSum:1; // Preserve the previous total-fill ceiling.
     // Initialize all effect uniforms, including inactive branches. No stale D3D constants.
     scalar(s.effect,"opacity",1);scalar(s.effect,"ambient",ambient);scalar(s.effect,"shadow_opacity",0);scalar(s.effect,"light_intensity",0);scalar(s.effect,"light_range",1);scalar(s.effect,"light_falloff",2);scalar(s.effect,"soft_radius",0);scalar(s.effect,"light_extent",0);scalar(s.effect,"caster_opacity",1);scalar(s.effect,"rim_strength",0);scalar(s.effect,"rim_width",8);scalar(s.effect,"rim_softness",.65);scalar(s.effect,"dof_radius",0);
+    scalar(s.effect,"echo_mode",0);bindEchoComposite(s.effect,EchoCompositeBinding{});
+    vec4param(s.effect,"echo_tint",1,1,1,0);scalar(s.effect,"echo_soften",0);scalar(s.effect,"echo_owner_draw_order",0);gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"echo_owner_image"),s.white);vec3param(s.effect,"echo_owner_center",{});vec3param(s.effect,"echo_owner_right",{1,0,0});vec3param(s.effect,"echo_owner_down",{0,1,0});vec3param(s.effect,"echo_owner_normal",{0,0,-1});vec4param(s.effect,"echo_owner_uv",0,0,1,1);
+    scalar(s.effect,"normal_enabled",0);scalar(s.effect,"light_type",0);vec3param(s.effect,"camera_position",camera.position);vec3param(s.effect,"spot_right",{1,0,0});vec3param(s.effect,"spot_down",{0,1,0});vec3param(s.effect,"spot_forward",{0,0,1});vec4param(s.effect,"spot_cone",1,1,.25,0);vec4param(s.effect,"beam_params",0,.5,1,1);vec3param(s.effect,"beam_color",{1,1,1});vec4param(s.effect,"material_shading",.6,.25,0,0);gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"normal_image"),s.white);
     scalar(s.effect,"exposure",m.fx.enabled?m.fx.exposure:0);scalar(s.effect,"saturation",m.fx.enabled?m.fx.saturation:1);scalar(s.effect,"vignette",m.fx.enabled?m.fx.vignette:0);
     vec4param(s.effect,"output_transform",1,1,1,0);scalar(s.effect,"widescreen_amount",0);
     vec3param(s.effect,"light_position",{});vec3param(s.effect,"light_color",{1,1,1});vec3param(s.effect,"shadow_color",{});planeParams(s,"plane_",{},1,1);planeParams(s,"caster_",{},1,1);
     vec4param(s.effect,"uv_rect",0,0,1,1);vec4param(s.effect,"caster_crop",0,0,1,1);vec4param(s.effect,"receiver_shadow_rect",0,0,1,1);vec4param(s.effect,"depths",1,1,1,1);
     struct vec2 texel;vec2_set(&texel,1,1);gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"texel_size"),&texel);
+    gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"normal_texel"),&texel);vec4param(s.effect,"material_crop",0,0,1,1);vec4param(s.effect,"material_generate",0,0,0,1);vec4param(s.effect,"material_dimensions",1,1,0,0);
     gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"shadow_map"),s.white);gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"caster_image"),s.white);
     gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"rim_image"),s.white);
     vec4param(s.effect,"rim_rect",0,0,1,1);gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"rim_texel_size"),&texel);
@@ -349,22 +407,8 @@ void render(void *data,gs_effect_t*){
         }
         gs_enable_depth_test(false);gs_enable_blending(true);gs_texrender_end(atlas);atlasReady[j]=gs_texrender_get_texture(atlas)!=nullptr;if(atlasReady[j]){s.atlasKeys[j]=key;++s.atlasBuilds;}
     }
-    gs_ortho(0,float(m.width),0,float(m.height),-100,100);gs_enable_depth_test(true);gs_depth_function(GS_LEQUAL);
-    std::vector<SurfacePolygon>polygons;polygons.reserve(count+evaluated.geometries.size()+4);
-    for(size_t n=0;n<count;++n){const auto i=order[n];polygons.push_back(surfaceQuad(i,0,drawLayers[i].depthOrder,corners(planes[i],widths[i]+2*paddingX[i],heights[i]+2*paddingY[i])));}
-    for(size_t i=0;i<evaluated.geometries.size();++i){const auto&g=evaluated.geometries[i];if(!g.active||!g.geometry.enabled||!g.geometry.visible||g.opacity<=0||g.geometry.mode==presets::Mode::Mask||g.geometry.screenFixed)continue;
-        const double w=g.geometry.width*(g.geometry.shape==presets::Shape::Parallelogram?1+std::abs(g.geometry.shear):1);polygons.push_back(surfaceQuad(i,1,g.geometry.depthOrder,corners(g.plane,w,g.geometry.height)));
-    }
-    std::vector<Light>markers;
-    for(auto light:evaluated.lightStates)if(m.fx.enabled&&light.visible&&resolveLight(light)){const size_t i=markers.size();markers.push_back(light);Plane p;p.position=light.position;p.rotation=camera.rotation;polygons.push_back(surfaceQuad(i,2,0,corners(p,std::max(8.0,light.size),std::max(8.0,light.size))));}
-    const auto sorted=orderSurfaces(polygons,camera);
-    if(sorted.overflow){++s.shadowFailures;if(!s.occlusionOverflowLogged){s.occlusionOverflowLogged=true;blog(LOG_ERROR,"[SpatialFX] spatial polygon budget exceeded (4096); precise composite stopped");}}
-    else s.occlusionOverflowLogged=false;
-    for(const auto&piece:sorted.fragments){
-        if(piece.kind==1){s.graphics->drawFragment(evaluated.geometries[piece.index],piece,camera,m.width,m.height);continue;}
-        if(!fragmentGeometry(s,piece,camera,m.width,m.height))continue;
-        if(piece.kind==2){const auto&light=markers[piece.index];vec3param(s.effect,"light_color",light.color);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_extent",light.type?1:0);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,s.white,3);continue;}
-        const size_t i=piece.index;const auto&l=drawLayers[i];const auto&p=planes[i];auto*texture=textures[i]?textures[i]:raw[i];
+    auto renderLayer=[&](size_t i){
+        const auto&l=drawLayers[i];const auto&p=planes[i];auto*texture=textures[i]?textures[i]:raw[i];
         planeParams(s,"plane_",p,widths[i]+2*paddingX[i],heights[i]+2*paddingY[i]);
         vec4param(s.effect,"uv_rect",double(l.cropLeft)/(sourceWidths[i]+2*paddingX[i]),double(l.cropTop)/(sourceHeights[i]+2*paddingY[i]),
                   (widths[i]+2*paddingX[i])/(sourceWidths[i]+2*paddingX[i]),(heights[i]+2*paddingY[i])/(sourceHeights[i]+2*paddingY[i]));
@@ -372,12 +416,13 @@ void render(void *data,gs_effect_t*){
         const double distance=inverseRotate(sub(p.position,camera.position),camera.rotation).z;
         scalar(s.effect,"dof_radius",std::min(20.0,std::abs(distance-m.focusDistance)/std::max(distance,10.0)*(m.fx.enabled?m.aperture:0)*l.focusBlur));
         scalar(s.effect,"receiver_id",double(i+1));scalar(s.effect,"opacity",l.opacity);scalar(s.effect,"ambient",l.receiveLight?ambient:1);
+        scalar(s.effect,"normal_enabled",normalTextures[i]?1:0);vec4param(s.effect,"material_shading",l.material.roughness,l.material.specular,0,0);gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"normal_image"),normalTextures[i]?normalTextures[i]:s.white);
         gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,texture,0);
-        if(!l.receiveLight)continue;
+        if(!l.receiveLight)return;
         for(size_t j=0;j<lightCount;++j){
             const auto&light=lights[j];vec3param(s.effect,"light_position",light.position);vec3param(s.effect,"light_color",light.color);vec3param(s.effect,"shadow_color",light.shadowColor);
-            scalar(s.effect,"ambient",light.ambient*ambientScale);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_range",light.range);scalar(s.effect,"light_falloff",light.falloff);scalar(s.effect,"light_extent",light.type?light.size*.5:0);
-            scalar(s.effect,"soft_radius",light.softness+(light.type?light.size*.5:light.size*.05));
+            scalar(s.effect,"ambient",light.ambient*ambientScale);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_range",light.range);scalar(s.effect,"light_falloff",light.falloff);scalar(s.effect,"light_extent",light.type==int(LightType::Area)?light.size*.5:0);spotParams(light);
+            scalar(s.effect,"soft_radius",light.softness+(light.type==int(LightType::Area)?light.size*.5:light.size*.05));
             const bool receives=light.receiverInstances.empty()||std::find(light.receiverInstances.begin(),light.receiverInstances.end(),l.instanceId)!=light.receiverInstances.end();
             const bool hasMask=l.receiveShadow&&light.shadows&&receives&&atlasReady[j];
             scalar(s.effect,"shadow_opacity",hasMask?light.shadowOpacity:0);scalar(s.effect,"shadow_bias",std::max(.5,light.range/65536));
@@ -387,28 +432,78 @@ void render(void *data,gs_effect_t*){
             cropParam(s,"rim_crop",l,sourceWidths[i],sourceHeights[i]);
             vec4param(s.effect,"rim_rect",paddingX[i]/(sourceWidths[i]+2*paddingX[i]),paddingY[i]/(sourceHeights[i]+2*paddingY[i]),sourceWidths[i]/(sourceWidths[i]+2*paddingX[i]),sourceHeights[i]/(sourceHeights[i]+2*paddingY[i]));
             struct vec2 rimTexel;vec2_set(&rimTexel,1.0f/gs_texture_get_width(rimSurface),1.0f/gs_texture_get_height(rimSurface));gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"rim_texel_size"),&rimTexel);
-            gs_blend_function(GS_BLEND_ONE,GS_BLEND_ONE);draw(s,texture,2);
+            gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"normal_image"),normalTextures[i]?normalTextures[i]:s.white);gs_blend_function(GS_BLEND_ONE,GS_BLEND_ONE);draw(s,texture,2);
         }
+    };
+    std::array<bool,32>needsOwner{};for(size_t n=0;n<count;++n){const auto i=order[n];for(const auto&f:drawLayers[i].fx.effects)if(f.id=="FX01.7"&&f.values[4]<.5&&fxEnabled(drawLayers[i].fx,f))needsOwner[i]=true;}
+    for(size_t i=0;i<32;++i){auto&owner=s.echoOwnerCache[i];if(!needsOwner[i]){if(owner.texture)gs_texrender_destroy(owner.texture);owner={};continue;}auto*input=textures[i]?textures[i]:raw[i];if(!input)continue;
+      const auto w=std::max(1u,uint32_t(std::lround(gs_texture_get_width(input)*(widths[i]+2*paddingX[i])/(sourceWidths[i]+2*paddingX[i]))));const auto h=std::max(1u,uint32_t(std::lround(gs_texture_get_height(input)*(heights[i]+2*paddingY[i])/(sourceHeights[i]+2*paddingY[i]))));
+      if(!owner.texture)owner.texture=gs_texrender_create(GS_RGBA,GS_ZS_NONE);if(!owner.texture)continue;gs_texrender_reset(owner.texture);if(!gs_texrender_begin(owner.texture,w,h))continue;
+      if(owner.width!=w||owner.height!=h){++s.shadowAllocations;owner.width=w;owner.height=h;}vec4 empty;vec4_zero(&empty);gs_clear(GS_CLEAR_COLOR,&empty,0,0);gs_ortho(0,float(w),0,float(h),-100,100);gs_enable_depth_test(false);flatGeometry(s,w,h);if(std::abs(planes[i].scaleX)>1e-10&&std::abs(planes[i].scaleY)>1e-10)renderLayer(i);gs_texrender_end(owner.texture);++s.shadowPasses;
+    }
+    std::vector<EchoCompositeSurface>realSurfaces;std::vector<EchoCompositeRequest>requests;
+    std::vector<gs_texture_t*>geometryCoverage=s.graphics->coverageTextures(echoes.empty()?std::vector<presets::EvaluatedGeometry>{}:evaluated.geometries);
+    if(!echoes.empty()){
+      for(size_t n=0;n<count;++n){const auto i=order[n];const auto&l=drawLayers[i];const double sw=sourceWidths[i]+2*paddingX[i],sh=sourceHeights[i]+2*paddingY[i];realSurfaces.push_back({"layer:"+l.instanceId,textures[i]?textures[i]:raw[i],planes[i],widths[i]+2*paddingX[i],heights[i]+2*paddingY[i],l.opacity,{l.cropLeft/sw,l.cropTop/sh,1-l.cropRight/sw,1-l.cropBottom/sh}});}
+      for(size_t i=0;i<generators.size();++i){const auto&g=generators[i];realSurfaces.push_back({"generator:"+g.generatorId+std::to_string(i),g.texture,g.plane,g.width,g.height,1,{0,0,1,1}});}
+      for(size_t i=0;i<geometryCoverage.size();++i)if(geometryCoverage[i]){const auto&g=evaluated.geometries[i];const double w=g.geometry.width*(g.geometry.shape==presets::Shape::Parallelogram?1+std::abs(g.geometry.shear):1);realSurfaces.push_back({"geometry:"+g.geometry.instanceId,geometryCoverage[i],g.plane,w,g.geometry.height,1,{0,0,1,1}});}
+      for(size_t n=0;n<echoes.size();++n){const auto&e=echoes[n];const auto owner=echoOwners[n];EchoCompositeRequest request;request.id="echo:"+std::to_string(n);request.echo={request.id,e.texture,e.plane,e.width,e.height,e.opacity,e.uv};request.owner={"layer:"+drawLayers[owner].instanceId,gs_texrender_get_texture(s.echoOwnerCache[owner].texture),planes[owner],widths[owner]+2*paddingX[owner],heights[owner]+2*paddingY[owner],1,{0,0,1,1}};const double scale=std::min(1.,256./std::max(gs_texture_get_width(e.texture),gs_texture_get_height(e.texture)));request.width=std::max(1u,uint32_t(gs_texture_get_width(e.texture)*scale));request.height=std::max(1u,uint32_t(gs_texture_get_height(e.texture)*scale));requests.push_back(request);}
+    }
+    const auto echoBindings=s.echoComposite->prepare(requests,realSurfaces,camera);
+    gs_ortho(0,float(m.width),0,float(m.height),-100,100);gs_enable_depth_test(true);gs_depth_function(GS_LEQUAL);
+    std::vector<SurfacePolygon>polygons;polygons.reserve(count+evaluated.geometries.size()+4);
+    for(size_t n=0;n<count;++n){const auto i=order[n];const int depthOrder=drawLayers[i].depthOrder;
+        // The BSP sorts coplanar surfaces stably. Insert this owner's trail
+        // immediately behind it, including when its authored order is negative.
+        for(size_t j=0;j<echoes.size();++j)if(echoOwners[j]==i){const auto&e=echoes[j];polygons.push_back(surfaceQuad(j,5,depthOrder,corners(e.plane,e.width,e.height)));}
+        polygons.push_back(surfaceQuad(i,0,depthOrder,corners(planes[i],widths[i]+2*paddingX[i],heights[i]+2*paddingY[i])));
+    }
+    for(size_t i=0;i<evaluated.geometries.size();++i){const auto&g=evaluated.geometries[i];if(!g.active||!g.geometry.enabled||!g.geometry.visible||g.opacity<=0||g.geometry.mode==presets::Mode::Mask||g.geometry.screenFixed)continue;
+        const double w=g.geometry.width*(g.geometry.shape==presets::Shape::Parallelogram?1+std::abs(g.geometry.shear):1);polygons.push_back(surfaceQuad(i,1,g.geometry.depthOrder,corners(g.plane,w,g.geometry.height)));
+    }
+    std::vector<Light>markers;
+    for(auto light:evaluated.lightStates)if(m.fx.enabled&&light.visible&&resolveLight(light)){const size_t i=markers.size();markers.push_back(light);Plane p;p.position=light.position;p.rotation=camera.rotation;polygons.push_back(surfaceQuad(i,2,0,corners(p,std::max(8.0,light.size),std::max(8.0,light.size))));}
+    struct BeamDraw {size_t light=0;LightBeamSlice slice;};std::vector<BeamDraw>beams;
+    for(size_t j=0;j<lightCount;++j){const auto&light=lights[j];if(light.type!=int(LightType::Spot)||!light.beamEnabled||light.beamDensity<=0)continue;const auto slices=lightBeamSlices(light.position,spotFrame(light),light.coneX,light.coneLinked?light.coneX:light.coneY,std::min(light.beamLength,light.range));for(const auto&slice:slices){const auto i=beams.size();beams.push_back({j,slice});polygons.push_back(surfaceQuad(i,3,0,slice.corners));}}
+    for(size_t i=0;i<generators.size();++i){const auto&g=generators[i];polygons.push_back(surfaceQuad(i,4,0,corners(g.plane,g.width,g.height)));}
+    const auto sorted=orderSurfaces(polygons,camera);
+    if(sorted.overflow){++s.shadowFailures;if(!s.occlusionOverflowLogged){s.occlusionOverflowLogged=true;blog(LOG_ERROR,"[SpatialFX] spatial polygon budget exceeded (4096); precise composite stopped");}}
+    else s.occlusionOverflowLogged=false;
+    std::array<size_t,32>ownerFragments{},drawnOwnerFragments{};
+    if(!echoes.empty())for(const auto&piece:sorted.fragments)if(piece.kind==0)++ownerFragments[piece.index];
+    for(const auto&piece:sorted.fragments){
+        if(piece.kind==1){s.graphics->drawFragment(evaluated.geometries[piece.index],piece,camera,m.width,m.height);continue;}
+        if(!fragmentGeometry(s,piece,camera,m.width,m.height))continue;
+        if(piece.kind==2){const auto&light=markers[piece.index];vec3param(s.effect,"light_color",light.color);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_extent",light.type==int(LightType::Area)?1:0);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,s.white,3);continue;}
+        if(piece.kind==3){const auto&beam=beams[piece.index];const auto&light=lights[beam.light];const auto&c=beam.slice.corners;vec3param(s.effect,"plane_center",multiply(add(add(c[0],c[1]),add(c[2],c[3])),.25));vec3param(s.effect,"plane_right",sub(c[1],c[0]));vec3param(s.effect,"plane_down",sub(c[2],c[0]));vec3param(s.effect,"light_position",light.position);vec3param(s.effect,"beam_color",light.beamColor);scalar(s.effect,"light_intensity",light.intensity);scalar(s.effect,"light_range",light.range);spotParams(light);vec4param(s.effect,"beam_params",light.beamDensity,light.beamSoftness,std::min(light.beamLength,light.range),beam.slice.weight);scalar(s.effect,"shadow_opacity",light.shadows&&atlasReady[beam.light]?1:0);scalar(s.effect,"shadow_bias",std::max(.5,light.range/65536));gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"shadow_map"),atlasReady[beam.light]?gs_texrender_get_texture(s.lightAtlases[beam.light]):s.white);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,s.white,9);continue;}
+        if(piece.kind==4){const auto&g=generators[piece.index];vec4param(s.effect,"uv_rect",0,0,1,1);scalar(s.effect,"opacity",1);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,g.texture,10);continue;}
+        if(piece.kind==5){const auto n=piece.index;if(n>=echoBindings.size()||!echoBindings[n].valid)continue;const auto&e=echoes[n];const auto owner=echoOwners[n];const auto&op=planes[owner];
+          const int ownerDrawOrder=drawnOwnerFragments[owner]==0?0:drawnOwnerFragments[owner]==ownerFragments[owner]?2:1;
+          const auto configure=[&]{planeParams(s,"plane_",e.plane,e.width,e.height);vec3param(s.effect,"echo_owner_center",op.position);vec3param(s.effect,"echo_owner_right",multiply(rotate({1,0,0},op.rotation),(widths[owner]+2*paddingX[owner])*op.scaleX));vec3param(s.effect,"echo_owner_down",multiply(rotate({0,1,0},op.rotation),(heights[owner]+2*paddingY[owner])*op.scaleY));vec3param(s.effect,"echo_owner_normal",rotate({0,0,-1},op.rotation));vec4param(s.effect,"echo_owner_uv",0,0,1,1);scalar(s.effect,"echo_owner_draw_order",ownerDrawOrder);gs_effect_set_texture(gs_effect_get_param_by_name(s.effect,"echo_owner_image"),gs_texrender_get_texture(s.echoOwnerCache[owner].texture));bindEchoComposite(s.effect,echoBindings[n]);scalar(s.effect,"echo_mode",e.blendMode);vec4param(s.effect,"uv_rect",e.uv[0],e.uv[1],e.uv[2]-e.uv[0],e.uv[3]-e.uv[1]);vec4param(s.effect,"echo_tint",e.color.x,e.color.y,e.color.z,e.tint);scalar(s.effect,"echo_soften",e.soften);scalar(s.effect,"opacity",e.opacity);vec2 step;vec2_set(&step,1.f/gs_texture_get_width(e.texture),1.f/gs_texture_get_height(e.texture));gs_effect_set_vec2(gs_effect_get_param_by_name(s.effect,"texel_size"),&step);};
+          // BSP fragments are already back-to-front. Historical transparent
+          // texels must not write depth and reject the live owner's later pixels.
+          gs_enable_depth_test(false);
+          configure();gs_blend_op(GS_BLEND_OP_ADD);gs_blend_function_separate(GS_BLEND_ONE,e.blendMode==2?GS_BLEND_ONE:e.blendMode==1?GS_BLEND_INVSRCCOLOR:GS_BLEND_INVSRCALPHA,GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);draw(s,e.texture,11);
+          if(e.blendMode==1){configure();gs_blend_function(GS_BLEND_ONE,GS_BLEND_ONE);gs_blend_op(GS_BLEND_OP_REVERSE_SUBTRACT);draw(s,e.texture,12);gs_blend_op(GS_BLEND_OP_ADD);}gs_enable_depth_test(true);continue;
+        }
+        renderLayer(piece.index);++drawnOwnerFragments[piece.index];
     }
     gs_enable_depth_test(false);
+    for(const auto&capture:echoCaptures)s.echoes->submit(capture);s.echoes->endFrame();
     for(const auto&g:evaluated.geometries)if(g.geometry.screenFixed)s.graphics->draw(g,camera,m.width,m.height);
     gs_load_vertexbuffer(nullptr);gs_set_cull_mode(cull);gs_blend_state_pop();
     if(composite){
-        gs_texrender_end(s.composite);gs_blend_state_push();gs_enable_blending(true);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);flatGeometry(s,m.width,m.height);
-        if(!widescreen.enabled){
-            auto*vb=gs_vertexbuffer_get_data(s.vertices);for(size_t i=0;i<4;++i){vb->points[i].x=float(m.width*.5+(vb->points[i].x-m.width*.5)*evaluated.outputScaleX);vb->points[i].y=float(m.height*.5+(vb->points[i].y-m.height*.5)*evaluated.outputScaleY);}gs_vertexbuffer_flush(s.vertices);
-        }
-        vec4param(s.effect,"output_transform",widescreen.enabled?evaluated.outputScaleX:1,widescreen.enabled?evaluated.outputScaleY:1,widescreen.enabled?widescreen.visibleFraction:1,widescreen.transparent?1:0);
-        scalar(s.effect,"widescreen_amount",widescreen.enabled?widescreen.amount:0);scalar(s.effect,"opacity",evaluated.outputOpacity);
-        draw(s,gs_texrender_get_texture(s.composite),4);gs_load_vertexbuffer(nullptr);gs_blend_state_pop();
+        gs_texrender_end(s.composite);
+        s.echoOutputFrame=echoCaptures.empty()?UINT64_MAX:frame;s.echoOutputRevision=read.value->revision;
+        drawOutput();
     }
-    s.fxAllocations.store(s.fx->allocations()+s.graphics->allocations()+s.shadowAllocations);s.fxPasses.store(s.fx->passes()+s.graphics->passes()+s.shadowPasses);s.fxFailures.store(s.fx->failures()+s.graphics->failures()+s.shadowFailures);s.missing.store(missing);s.renders.fetch_add(1);s.renderNanoseconds.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count()));
+    s.fxAllocations.store(s.fx->allocations()+s.graphics->allocations()+s.shadowAllocations+s.normals->allocations()+s.particles->allocations()+s.echoes->stats().allocations+s.echoComposite->stats().allocations);s.fxPasses.store(s.fx->passes()+s.graphics->passes()+s.shadowPasses+s.normals->passes()+s.particles->passes()+s.echoes->stats().copies+s.echoComposite->stats().draws);s.fxFailures.store(s.fx->failures()+s.graphics->failures()+s.shadowFailures+s.normals->failures()+s.particles->failures()+s.echoes->stats().failures+s.echoComposite->stats().failures);s.missing.store(missing);s.renders.fetch_add(1);s.renderNanoseconds.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count()));
 }
 
 void destroy(void *data){
     auto *s=static_cast<Stage*>(data);auto *snapshot=s->published.exchange(nullptr);
     // OBS has detached this source before destroy; callbacks/readers have completed.
-    obs_enter_graphics();for(auto*atlas:s->lightAtlases)gs_texrender_destroy(atlas);s->fx.reset();s->graphics.reset();for(auto &cache:s->cache)gs_texrender_destroy(cache.texture);gs_vertexbuffer_destroy(s->vertices);gs_effect_destroy(s->effect);gs_texture_destroy(s->white);gs_texrender_destroy(s->composite);obs_leave_graphics();
+    obs_enter_graphics();for(auto*atlas:s->lightAtlases)gs_texrender_destroy(atlas);s->fx.reset();s->graphics.reset();s->normals.reset();s->particles.reset();s->echoes.reset();s->echoComposite.reset();for(auto &cache:s->cache)gs_texrender_destroy(cache.texture);for(auto&owner:s->echoOwnerCache)gs_texrender_destroy(owner.texture);gs_vertexbuffer_destroy(s->vertices);gs_effect_destroy(s->effect);gs_texture_destroy(s->white);gs_texrender_destroy(s->composite);obs_leave_graphics();
     delete snapshot;for(auto *old:s->retired)delete old;
     blog(LOG_INFO,"[SpatialFX] stage destroyed; renders=%llu cached_texture_allocations=%llu",(unsigned long long)s->renders.load(),(unsigned long long)s->textureAllocations.load());delete s;
 }
@@ -427,7 +522,7 @@ void *create(obs_data_t *settings,obs_source_t *source){
     auto *s=new Stage;
     // Load source text during creation; video_render only compiles cached text.
     char*path=obs_module_file("effects/spatial.effect");char*code=path?os_quick_read_utf8_file(path):nullptr;
-    if(code)s->effectSource=code;bfree(code);bfree(path);
+    if(code){s->effectSource=code;const auto at=s->effectSource.find("float4 PSDefault(");if(at!=std::string::npos)s->effectSource.insert(at,echoCompositeShader());}bfree(code);bfree(path);
     s->owner=source;applySettings(s,settings);auto *privateSettings=obs_source_get_private_settings(source);auto *copy=modelData(readModel(settings));obs_data_set_obj(privateSettings,"spatial_fx_model",copy);obs_data_release(copy);obs_data_release(privateSettings);
     auto *handler=obs_source_get_proc_handler(source);proc_handler_add(handler,"void spatial_fx_get_metrics(out int fx_allocations, out int fx_passes, out int fx_failures, out int renders, out float render_ms)",procMetrics,s);proc_handler_add(handler,"void spatial_fx_set_state(in ptr settings)",procSetState,s);proc_handler_add(handler,"void spatial_fx_get_state(out ptr settings)",procGetState,s);return s;
 }

@@ -4,6 +4,7 @@
 #include <QPointer>
 #include <QDockWidget>
 #include "dock.hpp"
+#include "fx_renderer.hpp"
 OBS_DECLARE_MODULE()
 MODULE_EXPORT const char *obs_module_description(void) { return "Native Spatial FX Dock and perspective compositor"; }
 MODULE_EXPORT const char *obs_module_name(void) { return "OBS Spatial FX"; }
@@ -42,10 +43,11 @@ bool obs_module_load(void) {
         return false;
     }
 #if SPATIAL_PHASE >= 2
+    spatial::primeFxShaders();
     register_spatial_stage();
 #endif
     obs_frontend_add_event_callback(frontend_event, nullptr);
-    blog(LOG_INFO, "[SpatialFX] module 3.7.1 loaded, OBS=%s", obs_get_version_string());
+    blog(LOG_INFO, "[SpatialFX] module 3.8.0 loaded, OBS=%s", obs_get_version_string());
     return true;
 }
 void obs_module_unload(void) {

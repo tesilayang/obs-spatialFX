@@ -1,15 +1,19 @@
 #pragma once
 #include "core.hpp"
+#include "material_normal.hpp"
+#include "spotlight.hpp"
 #include "spatial_assembly.hpp"
 #include "animation.hpp"
 #include "fx_catalog.hpp"
 #include "presets/types.hpp"
+#include "procedural_source.hpp"
 #include <obs.h>
 #include <cstdint>
 #include <string>
 namespace spatial {
 inline constexpr const char *stageId="obs_spatial_fx_stage";
 struct Layer {
+    MaterialNormal material{};
     AssemblyBinding assembly{};
     FxStack fx;
     std::string sourceUuid,sceneUuid,label,instanceId;
@@ -25,6 +29,10 @@ struct Layer {
     bool hasDefault=false;
 };
 struct Light {
+    Vec3 rotation{},target{},beamColor{1,.9,.8};
+    std::string targetInstanceId;
+    bool targetEnabled=false,coneLinked=true,beamEnabled=false;
+    double coneX=35,coneY=35,coneRotation=0,coneSoftness=.25,beamDensity=.12,beamSoftness=.5,beamLength=1800;
     std::vector<std::string> receiverInstances;
     std::string instanceId;Animation animation;bool locked=false,present=false;
     bool enabled=false,shadows=true,visible=false;
@@ -37,7 +45,10 @@ struct Light {
 struct Fx {bool enabled=false;double exposure=0,saturation=1,vignette=0;};
 struct StageModel {
     std::string documentError;
-    int documentVersion=7;
+    int documentVersion=8;
+    std::string migrationNotice;
+    std::vector<Generator> generators;
+    bool widescreenEnabled=false;double widescreenProgress=1;
     std::string legacyMotionBackup,motionMigrationError;bool motionMigrationFailed=false;
     uint32_t width=1920,height=1080;
     std::string mediaUuid;bool mediaLinked=false;double mediaOffset=0;
@@ -62,6 +73,10 @@ struct StageModel {
 bool lightMatchesLayer(const Light& light,const Layer& layer,bool receiver=false);
 bool sameSourceItem(const Layer&,const Layer&);
 bool sameLayerInstance(const Layer&,const Layer&);
+const Layer* generatorOwner(const StageModel&,const Generator&);
+inline bool layerGeneratorsEnabled(const Layer& owner) {
+    return owner.enabled && owner.visible && owner.fx.attached && owner.fx.groups[7];
+}
 std::string layerDisplayName(const Layer&);
 StageModel readModel(obs_data_t *settings);
 void writeModel(const StageModel &model,obs_data_t *settings);

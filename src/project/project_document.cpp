@@ -37,7 +37,7 @@ bool replace(QJsonValue &value,const QStringList&parts,int n,const QString&path)
  return false;
 }
 bool spatialState(const QJsonObject&state,QString&error){
- if(state["schema_version"].toInt()!=7){error=QString::fromUtf8("旧版工程不支持，请重新创建（需要 v3.7.0 空间格式）。");return false;}
+ if(state["schema_version"].toInt()!=7&&state["schema_version"].toInt()!=8){error=QString::fromUtf8("旧版工程不支持，请重新创建（需要 v3.7.0 空间格式）。");return false;}
  if(!state["document_error"].toString().isEmpty()){error=state["document_error"].toString();return false;}
  if(!state["presets_motion_blocks"].toArray().isEmpty()){error=QString::fromUtf8("旧版动画不支持，请重新创建。");return false;}
  QMap<QString,QString>parents;QMap<QString,int>roles;

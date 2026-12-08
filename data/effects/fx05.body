@@ -144,7 +144,9 @@ float4 fxApply(float2 uv)
         }
         float3 right_dir = layer_right / max(length(layer_right), 0.00001);
         float3 down_dir = layer_down / max(length(layer_down), 0.00001);
-        float3 normal = normalize(fx05_normal() + right_dir * (p0.x - gradient.x) + down_dir * (p0.y - gradient.y));
+        float materialCoverage=1;float3 base_normal=fx05_normal();
+        if(normal_texture_valid>.5){float4 map=normal_texture.Sample(fx_sampler,uv);materialCoverage=map.a;float3 n=map.xyz*2.0-1.0;base_normal=normalize(right_dir*n.x+down_dir*n.y+base_normal*n.z);gradient=float2(0,0);}
+        float3 normal = normalize(base_normal + right_dir * (p0.x - gradient.x) + down_dir * (p0.y - gradient.y));
         float3 view = camera_position - fx05_surface(uv, p1.z);
         float3 view_dir = view / max(length(view), 0.00001);
         float3 half_vector = light_dir + view_dir;
@@ -154,7 +156,7 @@ float4 fxApply(float2 uv)
         // Dielectric Fresnel keeps broad highlights from whitening the entire
         // plane, while allowing stronger reflection at grazing view angles.
         float fresnel = 0.04 + 0.96 * pow(1.0 - saturate(dot(view_dir, half_vector)), 5.0);
-        specular *= fresnel * saturate(dot(normal, light_dir)) * p0.w * fx05_attenuation(ray);
+        specular *= materialCoverage * fresnel * saturate(dot(normal, light_dir)) * p0.w * fx05_attenuation(ray);
         return float4(c.rgb + lamp_color * specular, c.a);
     }
     if (effect_id == 5) {

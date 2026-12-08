@@ -1,0 +1,1887 @@
+{
+  "version": "3.8.0",
+  "revision": 2,
+  "status": "IMPLEMENTED_LOCAL_CANDIDATE",
+  "date": "2026-12-08",
+  "baseline": "3.7.1",
+  "baselineDefinitions": 95,
+  "primaryGroups": 10,
+  "secondaryEntries": 54,
+  "groups": [
+    {
+      "id": "quality",
+      "name": "画质与模糊",
+      "purpose": "修复清晰度，或让细节按需要虚化",
+      "families": [
+        {
+          "id": "clarity",
+          "name": "清晰化",
+          "modes": [
+            "普通锐化",
+            "RCAS 自适应清晰化"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX02.0",
+            "FX02.4"
+          ],
+          "note": ""
+        },
+        {
+          "id": "denoise",
+          "name": "降噪",
+          "modes": [
+            "双边保边",
+            "中值去噪"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX02.1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "antialias",
+          "name": "抗锯齿",
+          "modes": [
+            "SMAA",
+            "FXAA"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX02.2",
+            "FX02.3"
+          ],
+          "note": "两种算法二选一；不新增 Native AA"
+        },
+        {
+          "id": "blur",
+          "name": "模糊",
+          "modes": [
+            "高斯",
+            "方框",
+            "磨砂玻璃",
+            "径向模糊",
+            "方向拖线",
+            "镜头散景",
+            "条带移轴",
+            "运动模糊"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX01.0",
+            "FX01.1",
+            "FX01.2",
+            "FX01.3",
+            "FX01.4",
+            "FX01.5",
+            "FX01.6"
+          ],
+          "note": "各算法保持独立；支持叠加不同模糊实例"
+        }
+      ]
+    },
+    {
+      "id": "color",
+      "name": "颜色与调色",
+      "purpose": "调整亮度、色彩和色阶映射",
+      "families": [
+        {
+          "id": "basic-color",
+          "name": "基础调色",
+          "modes": [
+            "曝光/Gamma/RGB/饱和度/对比度"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX03.0"
+          ],
+          "note": ""
+        },
+        {
+          "id": "white-balance",
+          "name": "白平衡",
+          "modes": [
+            "冷暖",
+            "绿紫偏色"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX03.2"
+          ],
+          "note": ""
+        },
+        {
+          "id": "selective-color",
+          "name": "分区调色",
+          "modes": [
+            "六色色相分区",
+            "阴影/中间调/高光分区"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX03.1",
+            "FX03.3"
+          ],
+          "note": ""
+        },
+        {
+          "id": "levels",
+          "name": "色阶曲线",
+          "modes": [
+            "输入黑/输入白/输出黑/输出白/Gamma"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX03.4"
+          ],
+          "note": ""
+        },
+        {
+          "id": "lut",
+          "name": "LUT 调色",
+          "modes": [
+            ".cube 查找表"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX03.5"
+          ],
+          "note": ""
+        },
+        {
+          "id": "color-map",
+          "name": "色彩映射",
+          "modes": [
+            "局部留色",
+            "色阶压缩",
+            "负片/明暗反转",
+            "自动色相循环",
+            "伪热成像"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX03.6",
+            "FX03.7",
+            "FX03.8",
+            "FX03.9",
+            "FX09.7"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "lighting",
+      "name": "受光与光效",
+      "purpose": "改变局部受光或叠加镜头光学效果",
+      "families": [
+        {
+          "id": "glow",
+          "name": "辉光与柔光",
+          "modes": [
+            "高光溢出",
+            "柔光辉光",
+            "氛围柔光"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX04.0",
+            "FX13.2"
+          ],
+          "note": ""
+        },
+        {
+          "id": "star",
+          "name": "星芒",
+          "modes": [
+            "2/4/5/6射线；目标颜色筛选"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX04.1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "chromatic",
+          "name": "色散与通道偏移",
+          "modes": [
+            "镜头色散",
+            "RGB 独立错位"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX04.2"
+          ],
+          "note": ""
+        },
+        {
+          "id": "lens-scatter",
+          "name": "光束与镜头反光",
+          "modes": [
+            "放射光束",
+            "镜头鬼影"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX04.5",
+            "FX04.6"
+          ],
+          "note": "素材镜头效果；不等于灯光页聚光灯的空间光路"
+        },
+        {
+          "id": "light-band",
+          "name": "光带与漏光",
+          "modes": [
+            "流光扫过",
+            "胶片漏光"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX04.3",
+            "FX04.7"
+          ],
+          "note": ""
+        },
+        {
+          "id": "vignette",
+          "name": "暗角",
+          "modes": [
+            "矩形/椭圆形；圆度与中心"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX04.4"
+          ],
+          "note": ""
+        },
+        {
+          "id": "local-light",
+          "name": "局部受光",
+          "modes": [
+            "环境色受光",
+            "背后柔光",
+            "烛光",
+            "表面高光"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX05.0",
+            "FX05.1",
+            "FX05.2",
+            "FX05.4"
+          ],
+          "note": "使用独立附加灯；可添加多个模式实例"
+        }
+      ]
+    },
+    {
+      "id": "surface",
+      "name": "轮廓与质感",
+      "purpose": "修饰素材边界和表面外观",
+      "families": [
+        {
+          "id": "outline",
+          "name": "描边与内光",
+          "modes": [
+            "内/外多色描边",
+            "内发光"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX06.0",
+            "FX06.1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "edge-lines",
+          "name": "边缘线稿",
+          "modes": [
+            "内部明暗边缘提线"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX06.2"
+          ],
+          "note": ""
+        },
+        {
+          "id": "local-shadow",
+          "name": "独立阴影",
+          "modes": [
+            "外投影",
+            "内阴影"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX05.5"
+          ],
+          "note": "不参与舞台灯投影；两个模式可叠加"
+        },
+        {
+          "id": "relief",
+          "name": "立体质感",
+          "modes": [
+            "透明轮廓厚度",
+            "厚面板",
+            "浮雕"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX11.0",
+            "FX09.6"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "deformation",
+      "name": "形变与排布",
+      "purpose": "改变素材形状、采样坐标和重复方式",
+      "families": [
+        {
+          "id": "perspective-bend",
+          "name": "透视与弯曲",
+          "modes": [
+            "四角透视",
+            "曲面弯折"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX10.0",
+            "FX10.1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "radial-shape",
+          "name": "局部变形",
+          "modes": [
+            "鼓起/收缩",
+            "鱼眼/反向鱼眼"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX10.2",
+            "FX10.3"
+          ],
+          "note": ""
+        },
+        {
+          "id": "refraction",
+          "name": "折射与波动",
+          "modes": [
+            "玻璃折射",
+            "水波折射",
+            "热浪"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX10.4",
+            "FX07.2:1",
+            "FX07.3"
+          ],
+          "note": ""
+        },
+        {
+          "id": "displacement",
+          "name": "置换与扭曲",
+          "modes": [
+            "辅助贴图置换",
+            "程序动态扭曲"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX10.5",
+            "FX10.6"
+          ],
+          "note": ""
+        },
+        {
+          "id": "slice-page",
+          "name": "分片与卷角",
+          "modes": [
+            "分片错位",
+            "翻页/卷角"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX10.7",
+            "FX10.8"
+          ],
+          "note": ""
+        },
+        {
+          "id": "tiling",
+          "name": "重复排布",
+          "modes": [
+            "纹理排列"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX10.9"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "compositing",
+      "name": "遮罩与合成",
+      "purpose": "决定显示区域和叠加内容",
+      "families": [
+        {
+          "id": "region-mask",
+          "name": "区域遮罩",
+          "modes": [
+            "四边形/多边形/圆角矩形/圆/椭圆",
+            "科幻切角窗口"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.0",
+            "FX12.1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "source-mask",
+          "name": "来源遮罩",
+          "modes": [
+            "Alpha/亮度/R/G/B 通道"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.2"
+          ],
+          "note": ""
+        },
+        {
+          "id": "alpha",
+          "name": "透明处理",
+          "modes": [
+            "去黑/白底",
+            "透明杂边清理",
+            "整体透明度/渐变淡出"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.3",
+            "FX12.4",
+            "FX12.5"
+          ],
+          "note": ""
+        },
+        {
+          "id": "color-overlay",
+          "name": "颜色叠加",
+          "modes": [
+            "纯色",
+            "多色线性渐变",
+            "多色径向渐变"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.9"
+          ],
+          "note": ""
+        },
+        {
+          "id": "blend",
+          "name": "素材混合",
+          "modes": [
+            "正常/相加/相乘/变暗/变亮/滤色/叠加/柔光/差值/排除"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.6"
+          ],
+          "note": ""
+        },
+        {
+          "id": "texture-overlay",
+          "name": "纹理覆盖",
+          "modes": [
+            "平铺",
+            "流动",
+            "辅助源覆盖"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.7"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "temporal",
+      "name": "动态与残像",
+      "purpose": "控制运动规律、时间采样和历史残像",
+      "families": [
+        {
+          "id": "echo",
+          "name": "多重残像",
+          "modes": [
+            "彩色分层残像",
+            "普通反馈拖尾"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX01.7"
+          ],
+          "note": "升级现有残影；主体实时，历史内容和位姿留下可调色轨迹"
+        },
+        {
+          "id": "frame-rate",
+          "name": "定格降帧",
+          "modes": [
+            "指定显示FPS"
+          ],
+          "scope": "素材",
+          "oldReferences": [],
+          "note": "新增；只改变选中对象采样节奏"
+        },
+        {
+          "id": "auto-motion",
+          "name": "自动运动",
+          "modes": [
+            "随机抖动",
+            "呼吸缩放",
+            "醉酒眩晕"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX11.2",
+            "FX11.3",
+            "FX13.3"
+          ],
+          "note": ""
+        },
+        {
+          "id": "flicker",
+          "name": "节奏闪烁",
+          "modes": [
+            "平滑明暗",
+            "开关节拍"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX11.4"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "generator",
+      "name": "粒子与生成",
+      "purpose": "产生独立内容，可绑定到目标图层前后",
+      "families": [
+        {
+          "id": "falling",
+          "name": "飘落粒子",
+          "modes": [
+            "落雨",
+            "落雪",
+            "樱花花瓣",
+            "七彩彩带"
+          ],
+          "scope": "独立生成/绑定素材",
+          "oldReferences": [],
+          "note": "四种粒子新增；共享发射、范围、前后比例与风向控制"
+        },
+        {
+          "id": "drifting",
+          "name": "漂浮粒子",
+          "modes": [
+            "空间浮尘",
+            "余烬火星"
+          ],
+          "scope": "独立生成/绑定素材",
+          "oldReferences": [
+            "FX07.5"
+          ],
+          "note": "浮尘新增；三维范围按性能门槛保留"
+        },
+        {
+          "id": "fireworks",
+          "name": "烟花",
+          "modes": [
+            "循环爆发与尾迹"
+          ],
+          "scope": "独立生成",
+          "oldReferences": [
+            "FX07.6"
+          ],
+          "note": ""
+        },
+        {
+          "id": "fire",
+          "name": "火焰",
+          "modes": [
+            "独立火焰；内外焰颜色"
+          ],
+          "scope": "独立生成/绑定素材",
+          "oldReferences": [
+            "FX07.4"
+          ],
+          "note": ""
+        },
+        {
+          "id": "cloud",
+          "name": "云雾",
+          "modes": [
+            "流云"
+          ],
+          "scope": "独立生成",
+          "oldReferences": [
+            "FX07.1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "water",
+          "name": "程序水面",
+          "modes": [
+            "海面背景"
+          ],
+          "scope": "独立生成",
+          "oldReferences": [
+            "FX07.2:0"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "style",
+      "name": "风格与屏幕",
+      "purpose": "重绘素材或模拟显示、记录介质",
+      "families": [
+        {
+          "id": "pixel",
+          "name": "像素与色板",
+          "modes": [
+            "规则像素/晶格",
+            "Game Boy/GBC/都市怪谈色板"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX01.8",
+            "FX09.4"
+          ],
+          "note": ""
+        },
+        {
+          "id": "painting",
+          "name": "绘画重绘",
+          "modes": [
+            "漫画网线",
+            "卡通平涂",
+            "铅笔素描",
+            "保边油画",
+            "手绘抖线"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX09.0",
+            "FX09.1",
+            "FX09.2",
+            "FX09.3",
+            "FX09.8"
+          ],
+          "note": ""
+        },
+        {
+          "id": "characters",
+          "name": "字符显示",
+          "modes": [
+            "静态字符画",
+            "动态数字字符雨"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX09.5",
+            "FX08.9:1"
+          ],
+          "note": ""
+        },
+        {
+          "id": "screen",
+          "name": "屏幕模拟",
+          "modes": [
+            "CRT 屏幕",
+            "LED 灯珠屏幕",
+            "全息投影"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX08.3",
+            "FX13.0",
+            "FX08.9:0"
+          ],
+          "note": ""
+        },
+        {
+          "id": "signal",
+          "name": "信号与故障",
+          "modes": [
+            "数字故障",
+            "旧电视/模拟故障",
+            "VHS/VCR",
+            "NTSC",
+            "老式编码色块"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX08.0",
+            "FX08.1",
+            "FX08.2",
+            "FX08.5",
+            "FX08.7"
+          ],
+          "note": ""
+        },
+        {
+          "id": "scan-grain",
+          "name": "扫描与磨损",
+          "modes": [
+            "扫描线/隔行",
+            "胶片颗粒/噪声/划痕/尘点"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX08.4",
+            "FX08.8"
+          ],
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "transition",
+      "name": "转场与画幅",
+      "purpose": "控制画面进出和最终黑边",
+      "families": [
+        {
+          "id": "motion-entry",
+          "name": "运动进出",
+          "modes": [
+            "图层切入",
+            "缩放进入/退出"
+          ],
+          "scope": "素材",
+          "oldReferences": [],
+          "note": ""
+        },
+        {
+          "id": "reveal",
+          "name": "遮罩揭幕",
+          "modes": [
+            "直线擦除",
+            "柔边擦除",
+            "斜带擦除",
+            "中心对开",
+            "圆形虹膜",
+            "椭圆窗口",
+            "方窗展开",
+            "菱形开合",
+            "多边形虹膜",
+            "星形揭幕",
+            "时钟擦除",
+            "百叶窗",
+            "错时百叶",
+            "倾斜条栅",
+            "逐行铺开",
+            "棋盘翻换",
+            "随机方格溶解",
+            "中心图块扩散",
+            "对角图块波",
+            "波浪擦除",
+            "水滴汇聚",
+            "网点扩张"
+          ],
+          "scope": "素材/舞台",
+          "oldReferences": [],
+          "note": "22种现有解析遮罩开放为手动入口"
+        },
+        {
+          "id": "burn",
+          "name": "燃烧溶解",
+          "modes": [
+            "程序噪声烧蚀"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX12.8"
+          ],
+          "note": ""
+        },
+        {
+          "id": "crt-switch",
+          "name": "CRT 开关机",
+          "modes": [
+            "亮点/亮线展开与收拢"
+          ],
+          "scope": "素材",
+          "oldReferences": [
+            "FX08.6"
+          ],
+          "note": ""
+        },
+        {
+          "id": "widescreen",
+          "name": "21:9 黑边",
+          "modes": [
+            "上下对称切入0～1"
+          ],
+          "scope": "舞台",
+          "oldReferences": [
+            "FX13.1"
+          ],
+          "note": ""
+        }
+      ]
+    }
+  ],
+  "existing": [
+    {
+      "id": "FX01.0",
+      "name": "基础模糊",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.1",
+      "name": "磨砂玻璃",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.2",
+      "name": "径向模糊",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.3",
+      "name": "方向拖线",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.4",
+      "name": "镜头散景",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.5",
+      "name": "条带移轴",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.6",
+      "name": "运动模糊",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "blur",
+      "familyName": "模糊"
+    },
+    {
+      "id": "FX01.7",
+      "name": "残影拖尾",
+      "action": "merge-display-keep-processor",
+      "group": "temporal",
+      "groupName": "动态与残像",
+      "family": "echo",
+      "familyName": "多重残像"
+    },
+    {
+      "id": "FX01.8",
+      "name": "像素化",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "pixel",
+      "familyName": "像素与色板"
+    },
+    {
+      "id": "FX02.0",
+      "name": "锐化",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "clarity",
+      "familyName": "清晰化"
+    },
+    {
+      "id": "FX02.1",
+      "name": "降噪",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "denoise",
+      "familyName": "降噪"
+    },
+    {
+      "id": "FX02.2",
+      "name": "SMAA",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "antialias",
+      "familyName": "抗锯齿"
+    },
+    {
+      "id": "FX02.3",
+      "name": "FXAA",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "antialias",
+      "familyName": "抗锯齿"
+    },
+    {
+      "id": "FX02.4",
+      "name": "RCAS 清晰化",
+      "action": "merge-display-keep-processor",
+      "group": "quality",
+      "groupName": "画质与模糊",
+      "family": "clarity",
+      "familyName": "清晰化"
+    },
+    {
+      "id": "FX03.0",
+      "name": "基础颜色",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "basic-color",
+      "familyName": "基础调色"
+    },
+    {
+      "id": "FX03.1",
+      "name": "分色调色",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "selective-color",
+      "familyName": "分区调色"
+    },
+    {
+      "id": "FX03.2",
+      "name": "白平衡",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "white-balance",
+      "familyName": "白平衡"
+    },
+    {
+      "id": "FX03.3",
+      "name": "阴影／中间调／高光",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "selective-color",
+      "familyName": "分区调色"
+    },
+    {
+      "id": "FX03.4",
+      "name": "调色曲线",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "levels",
+      "familyName": "色阶曲线"
+    },
+    {
+      "id": "FX03.5",
+      "name": "LUT表调色",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "lut",
+      "familyName": "LUT 调色"
+    },
+    {
+      "id": "FX03.6",
+      "name": "局部留色",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "color-map",
+      "familyName": "色彩映射"
+    },
+    {
+      "id": "FX03.7",
+      "name": "色阶压缩",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "color-map",
+      "familyName": "色彩映射"
+    },
+    {
+      "id": "FX03.8",
+      "name": "负片／明暗反转",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "color-map",
+      "familyName": "色彩映射"
+    },
+    {
+      "id": "FX03.9",
+      "name": "自动变色",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "color-map",
+      "familyName": "色彩映射"
+    },
+    {
+      "id": "FX04.0",
+      "name": "辉光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "glow",
+      "familyName": "辉光与柔光"
+    },
+    {
+      "id": "FX04.1",
+      "name": "星芒",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "star",
+      "familyName": "星芒"
+    },
+    {
+      "id": "FX04.2",
+      "name": "色散／RGB 分离",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "chromatic",
+      "familyName": "色散与通道偏移"
+    },
+    {
+      "id": "FX04.3",
+      "name": "流光扫过",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "light-band",
+      "familyName": "光带与漏光"
+    },
+    {
+      "id": "FX04.4",
+      "name": "暗角",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "vignette",
+      "familyName": "暗角"
+    },
+    {
+      "id": "FX04.5",
+      "name": "放射光束",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "lens-scatter",
+      "familyName": "光束与镜头反光"
+    },
+    {
+      "id": "FX04.6",
+      "name": "镜头鬼影",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "lens-scatter",
+      "familyName": "光束与镜头反光"
+    },
+    {
+      "id": "FX04.7",
+      "name": "胶片漏光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "light-band",
+      "familyName": "光带与漏光"
+    },
+    {
+      "id": "FX05.0",
+      "name": "环境色受光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "local-light",
+      "familyName": "局部受光"
+    },
+    {
+      "id": "FX05.1",
+      "name": "背后柔光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "local-light",
+      "familyName": "局部受光"
+    },
+    {
+      "id": "FX05.2",
+      "name": "烛光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "local-light",
+      "familyName": "局部受光"
+    },
+    {
+      "id": "FX05.3",
+      "name": "聚光灯",
+      "action": "remove",
+      "reason": "改用灯光页空间聚光灯"
+    },
+    {
+      "id": "FX05.4",
+      "name": "表面高光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "local-light",
+      "familyName": "局部受光"
+    },
+    {
+      "id": "FX05.5",
+      "name": "投影／内阴影",
+      "action": "merge-display-keep-processor",
+      "group": "surface",
+      "groupName": "轮廓与质感",
+      "family": "local-shadow",
+      "familyName": "独立阴影"
+    },
+    {
+      "id": "FX06.0",
+      "name": "描边",
+      "action": "merge-display-keep-processor",
+      "group": "surface",
+      "groupName": "轮廓与质感",
+      "family": "outline",
+      "familyName": "描边与内光"
+    },
+    {
+      "id": "FX06.1",
+      "name": "内发光",
+      "action": "merge-display-keep-processor",
+      "group": "surface",
+      "groupName": "轮廓与质感",
+      "family": "outline",
+      "familyName": "描边与内光"
+    },
+    {
+      "id": "FX06.2",
+      "name": "边缘线稿",
+      "action": "merge-display-keep-processor",
+      "group": "surface",
+      "groupName": "轮廓与质感",
+      "family": "edge-lines",
+      "familyName": "边缘线稿"
+    },
+    {
+      "id": "FX07.0",
+      "name": "雨窗水滴",
+      "action": "remove",
+      "reason": "用户要求删除雨窗水滴"
+    },
+    {
+      "id": "FX07.1",
+      "name": "流云",
+      "action": "merge-display-keep-processor",
+      "group": "generator",
+      "groupName": "粒子与生成",
+      "family": "cloud",
+      "familyName": "云雾"
+    },
+    {
+      "id": "FX07.2",
+      "name": "水面／水波",
+      "action": "split-by-mode",
+      "destinations": [
+        {
+          "mode": 0,
+          "group": "generator",
+          "groupName": "粒子与生成",
+          "family": "water",
+          "familyName": "程序水面"
+        },
+        {
+          "mode": 1,
+          "group": "deformation",
+          "groupName": "形变与排布",
+          "family": "refraction",
+          "familyName": "折射与波动"
+        }
+      ]
+    },
+    {
+      "id": "FX07.3",
+      "name": "热浪",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "refraction",
+      "familyName": "折射与波动"
+    },
+    {
+      "id": "FX07.4",
+      "name": "火焰",
+      "action": "merge-display-keep-processor",
+      "group": "generator",
+      "groupName": "粒子与生成",
+      "family": "fire",
+      "familyName": "火焰"
+    },
+    {
+      "id": "FX07.5",
+      "name": "余烬火星",
+      "action": "merge-display-keep-processor",
+      "group": "generator",
+      "groupName": "粒子与生成",
+      "family": "drifting",
+      "familyName": "漂浮粒子"
+    },
+    {
+      "id": "FX07.6",
+      "name": "烟花",
+      "action": "merge-display-keep-processor",
+      "group": "generator",
+      "groupName": "粒子与生成",
+      "family": "fireworks",
+      "familyName": "烟花"
+    },
+    {
+      "id": "FX08.0",
+      "name": "数字故障",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "signal",
+      "familyName": "信号与故障"
+    },
+    {
+      "id": "FX08.1",
+      "name": "旧电视／模拟故障",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "signal",
+      "familyName": "信号与故障"
+    },
+    {
+      "id": "FX08.2",
+      "name": "VHS／VCR 磁带",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "signal",
+      "familyName": "信号与故障"
+    },
+    {
+      "id": "FX08.3",
+      "name": "CRT 屏幕",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "screen",
+      "familyName": "屏幕模拟"
+    },
+    {
+      "id": "FX08.4",
+      "name": "扫描效果",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "scan-grain",
+      "familyName": "扫描与磨损"
+    },
+    {
+      "id": "FX08.5",
+      "name": "NTSC 模拟",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "signal",
+      "familyName": "信号与故障"
+    },
+    {
+      "id": "FX08.6",
+      "name": "CRT 开关机",
+      "action": "merge-display-keep-processor",
+      "group": "transition",
+      "groupName": "转场与画幅",
+      "family": "crt-switch",
+      "familyName": "CRT 开关机"
+    },
+    {
+      "id": "FX08.7",
+      "name": "老式编码色块",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "signal",
+      "familyName": "信号与故障"
+    },
+    {
+      "id": "FX08.8",
+      "name": "胶片颗粒与磨损",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "scan-grain",
+      "familyName": "扫描与磨损"
+    },
+    {
+      "id": "FX08.9",
+      "name": "科幻屏幕",
+      "action": "split-by-mode",
+      "destinations": [
+        {
+          "mode": 0,
+          "group": "style",
+          "groupName": "风格与屏幕",
+          "family": "screen",
+          "familyName": "屏幕模拟"
+        },
+        {
+          "mode": 1,
+          "group": "style",
+          "groupName": "风格与屏幕",
+          "family": "characters",
+          "familyName": "字符显示"
+        }
+      ]
+    },
+    {
+      "id": "FX09.0",
+      "name": "漫画网线",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "painting",
+      "familyName": "绘画重绘"
+    },
+    {
+      "id": "FX09.1",
+      "name": "卡通平涂",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "painting",
+      "familyName": "绘画重绘"
+    },
+    {
+      "id": "FX09.2",
+      "name": "铅笔素描",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "painting",
+      "familyName": "绘画重绘"
+    },
+    {
+      "id": "FX09.3",
+      "name": "保边油画",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "painting",
+      "familyName": "绘画重绘"
+    },
+    {
+      "id": "FX09.4",
+      "name": "掌机像素风",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "pixel",
+      "familyName": "像素与色板"
+    },
+    {
+      "id": "FX09.5",
+      "name": "字符画",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "characters",
+      "familyName": "字符显示"
+    },
+    {
+      "id": "FX09.6",
+      "name": "浮雕",
+      "action": "merge-display-keep-processor",
+      "group": "surface",
+      "groupName": "轮廓与质感",
+      "family": "relief",
+      "familyName": "立体质感"
+    },
+    {
+      "id": "FX09.7",
+      "name": "伪热成像",
+      "action": "merge-display-keep-processor",
+      "group": "color",
+      "groupName": "颜色与调色",
+      "family": "color-map",
+      "familyName": "色彩映射"
+    },
+    {
+      "id": "FX09.8",
+      "name": "手绘抖线感",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "painting",
+      "familyName": "绘画重绘"
+    },
+    {
+      "id": "FX10.0",
+      "name": "四角透视",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "perspective-bend",
+      "familyName": "透视与弯曲"
+    },
+    {
+      "id": "FX10.1",
+      "name": "曲面弯折",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "perspective-bend",
+      "familyName": "透视与弯曲"
+    },
+    {
+      "id": "FX10.2",
+      "name": "鼓起／收缩",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "radial-shape",
+      "familyName": "局部变形"
+    },
+    {
+      "id": "FX10.3",
+      "name": "鱼眼",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "radial-shape",
+      "familyName": "局部变形"
+    },
+    {
+      "id": "FX10.4",
+      "name": "玻璃折射",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "refraction",
+      "familyName": "折射与波动"
+    },
+    {
+      "id": "FX10.5",
+      "name": "置换贴图",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "displacement",
+      "familyName": "置换与扭曲"
+    },
+    {
+      "id": "FX10.6",
+      "name": "动态扭曲",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "displacement",
+      "familyName": "置换与扭曲"
+    },
+    {
+      "id": "FX10.7",
+      "name": "分片错位",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "slice-page",
+      "familyName": "分片与卷角"
+    },
+    {
+      "id": "FX10.8",
+      "name": "翻页／卷角",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "slice-page",
+      "familyName": "分片与卷角"
+    },
+    {
+      "id": "FX10.9",
+      "name": "纹理排列",
+      "action": "merge-display-keep-processor",
+      "group": "deformation",
+      "groupName": "形变与排布",
+      "family": "tiling",
+      "familyName": "重复排布"
+    },
+    {
+      "id": "FX11.0",
+      "name": "立体厚度",
+      "action": "merge-display-keep-processor",
+      "group": "surface",
+      "groupName": "轮廓与质感",
+      "family": "relief",
+      "familyName": "立体质感"
+    },
+    {
+      "id": "FX11.2",
+      "name": "随机抖动",
+      "action": "merge-display-keep-processor",
+      "group": "temporal",
+      "groupName": "动态与残像",
+      "family": "auto-motion",
+      "familyName": "自动运动"
+    },
+    {
+      "id": "FX11.3",
+      "name": "呼吸缩放",
+      "action": "merge-display-keep-processor",
+      "group": "temporal",
+      "groupName": "动态与残像",
+      "family": "auto-motion",
+      "familyName": "自动运动"
+    },
+    {
+      "id": "FX11.4",
+      "name": "闪烁",
+      "action": "merge-display-keep-processor",
+      "group": "temporal",
+      "groupName": "动态与残像",
+      "family": "flicker",
+      "familyName": "节奏闪烁"
+    },
+    {
+      "id": "FX12.0",
+      "name": "形状裁切",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "region-mask",
+      "familyName": "区域遮罩"
+    },
+    {
+      "id": "FX12.1",
+      "name": "科幻开窗",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "region-mask",
+      "familyName": "区域遮罩"
+    },
+    {
+      "id": "FX12.2",
+      "name": "动态源遮罩",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "source-mask",
+      "familyName": "来源遮罩"
+    },
+    {
+      "id": "FX12.3",
+      "name": "亮度转透明",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "alpha",
+      "familyName": "透明处理"
+    },
+    {
+      "id": "FX12.4",
+      "name": "透明杂边清理",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "alpha",
+      "familyName": "透明处理"
+    },
+    {
+      "id": "FX12.5",
+      "name": "透明度／渐变淡出",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "alpha",
+      "familyName": "透明处理"
+    },
+    {
+      "id": "FX12.9",
+      "name": "渐变叠加",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "color-overlay",
+      "familyName": "颜色叠加"
+    },
+    {
+      "id": "FX12.6",
+      "name": "混合模式",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "blend",
+      "familyName": "素材混合"
+    },
+    {
+      "id": "FX12.7",
+      "name": "动态纹理覆盖",
+      "action": "merge-display-keep-processor",
+      "group": "compositing",
+      "groupName": "遮罩与合成",
+      "family": "texture-overlay",
+      "familyName": "纹理覆盖"
+    },
+    {
+      "id": "FX12.8",
+      "name": "燃烧溶解",
+      "action": "merge-display-keep-processor",
+      "group": "transition",
+      "groupName": "转场与画幅",
+      "family": "burn",
+      "familyName": "燃烧溶解"
+    },
+    {
+      "id": "FX13.0",
+      "name": "LED 演出舞台",
+      "action": "merge-display-keep-processor",
+      "group": "style",
+      "groupName": "风格与屏幕",
+      "family": "screen",
+      "familyName": "屏幕模拟"
+    },
+    {
+      "id": "FX13.1",
+      "name": "21:9 宽银幕",
+      "action": "merge-display-keep-processor",
+      "group": "transition",
+      "groupName": "转场与画幅",
+      "family": "widescreen",
+      "familyName": "21:9 黑边"
+    },
+    {
+      "id": "FX13.2",
+      "name": "动画氛围柔光",
+      "action": "merge-display-keep-processor",
+      "group": "lighting",
+      "groupName": "受光与光效",
+      "family": "glow",
+      "familyName": "辉光与柔光"
+    },
+    {
+      "id": "FX13.3",
+      "name": "醉酒眩晕",
+      "action": "merge-display-keep-processor",
+      "group": "temporal",
+      "groupName": "动态与残像",
+      "family": "auto-motion",
+      "familyName": "自动运动"
+    }
+  ],
+  "manualMasks": [
+    {
+      "id": "T01",
+      "name": "直线擦除"
+    },
+    {
+      "id": "T02",
+      "name": "柔边擦除"
+    },
+    {
+      "id": "T03",
+      "name": "斜带擦除"
+    },
+    {
+      "id": "T08",
+      "name": "中心对开"
+    },
+    {
+      "id": "T09",
+      "name": "圆形虹膜"
+    },
+    {
+      "id": "T10",
+      "name": "椭圆窗口"
+    },
+    {
+      "id": "T11",
+      "name": "方窗展开"
+    },
+    {
+      "id": "T12",
+      "name": "菱形开合"
+    },
+    {
+      "id": "T13",
+      "name": "多边形虹膜"
+    },
+    {
+      "id": "T14",
+      "name": "星形揭幕"
+    },
+    {
+      "id": "T16",
+      "name": "时钟擦除"
+    },
+    {
+      "id": "T17",
+      "name": "百叶窗"
+    },
+    {
+      "id": "T18",
+      "name": "错时百叶"
+    },
+    {
+      "id": "T19",
+      "name": "倾斜条栅"
+    },
+    {
+      "id": "T24",
+      "name": "逐行铺开"
+    },
+    {
+      "id": "T25",
+      "name": "棋盘翻换"
+    },
+    {
+      "id": "T26",
+      "name": "随机方格溶解"
+    },
+    {
+      "id": "T27",
+      "name": "中心图块扩散"
+    },
+    {
+      "id": "T28",
+      "name": "对角图块波"
+    },
+    {
+      "id": "T33",
+      "name": "波浪擦除"
+    },
+    {
+      "id": "T35",
+      "name": "水滴汇聚"
+    },
+    {
+      "id": "T57",
+      "name": "网点扩张"
+    }
+  ],
+  "newCapabilities": [
+    {
+      "group": "temporal",
+      "family": "echo",
+      "name": "可调色多重历史残像",
+      "kind": "upgrade-existing-FX01.7"
+    },
+    {
+      "group": "temporal",
+      "family": "frame-rate",
+      "name": "定格降帧",
+      "kind": "new"
+    },
+    {
+      "group": "generator",
+      "family": "falling",
+      "name": "落雨",
+      "kind": "new"
+    },
+    {
+      "group": "generator",
+      "family": "falling",
+      "name": "落雪",
+      "kind": "new"
+    },
+    {
+      "group": "generator",
+      "family": "falling",
+      "name": "樱花花瓣",
+      "kind": "new"
+    },
+    {
+      "group": "generator",
+      "family": "falling",
+      "name": "七彩彩带",
+      "kind": "new"
+    },
+    {
+      "group": "generator",
+      "family": "drifting",
+      "name": "空间浮尘",
+      "kind": "new"
+    },
+    {
+      "group": "transition",
+      "family": "reveal",
+      "name": "手动解析遮罩",
+      "kind": "expose-existing",
+      "templates": 22
+    },
+    {
+      "group": "transition",
+      "family": "motion-entry",
+      "name": "图层切入与缩放",
+      "kind": "expose-native-keyframes"
+    }
+  ],
+  "outsideFx": [
+    {
+      "id": "automatic-normal",
+      "name": "HD-2D自动法线材质",
+      "location": "镜头与动画/图层参数"
+    },
+    {
+      "id": "spot-light",
+      "name": "空间聚光灯与可见光路",
+      "location": "灯光"
+    }
+  ],
+  "verification": "TEST_REPORT.md",
+  "uiPresentation": "Direct named processor checkboxes within the ten primary groups; families retained as metadata only"
+}

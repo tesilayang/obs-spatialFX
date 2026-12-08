@@ -1,0 +1,597 @@
+{
+  "date": "2026-12-08",
+  "coverage": "Original v3.8 family routes retained as implementation metadata; UI superseded by direct processor checkboxes, see UI_FIX_20261208.md",
+  "familyCount": 54,
+  "layerFamilyCount": 47,
+  "independentGeneratorFamilyCount": 6,
+  "stageFamilyCount": 1,
+  "routes": [
+    {
+      "family": "quality.clarity",
+      "name": "清晰化",
+      "displayGroup": 1,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.quality.clarity.family",
+      "processors": [
+        "FX02.0",
+        "FX02.4"
+      ]
+    },
+    {
+      "family": "quality.denoise",
+      "name": "降噪",
+      "displayGroup": 1,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.quality.denoise.family",
+      "processors": [
+        "FX02.1"
+      ]
+    },
+    {
+      "family": "quality.antialias",
+      "name": "抗锯齿",
+      "displayGroup": 1,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.quality.antialias.family",
+      "processors": [
+        "FX02.2",
+        "FX02.3"
+      ]
+    },
+    {
+      "family": "quality.blur",
+      "name": "模糊",
+      "displayGroup": 1,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.quality.blur.family",
+      "processors": [
+        "FX01.0",
+        "FX01.1",
+        "FX01.2",
+        "FX01.3",
+        "FX01.4",
+        "FX01.5",
+        "FX01.6"
+      ]
+    },
+    {
+      "family": "color.basic-color",
+      "name": "基础调色",
+      "displayGroup": 2,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.color.basic-color.family",
+      "processors": [
+        "FX03.0"
+      ]
+    },
+    {
+      "family": "color.white-balance",
+      "name": "白平衡",
+      "displayGroup": 2,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.color.white-balance.family",
+      "processors": [
+        "FX03.2"
+      ]
+    },
+    {
+      "family": "color.selective-color",
+      "name": "分区调色",
+      "displayGroup": 2,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.color.selective-color.family",
+      "processors": [
+        "FX03.1",
+        "FX03.3"
+      ]
+    },
+    {
+      "family": "color.levels",
+      "name": "色阶曲线",
+      "displayGroup": 2,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.color.levels.family",
+      "processors": [
+        "FX03.4"
+      ]
+    },
+    {
+      "family": "color.lut",
+      "name": "LUT 调色",
+      "displayGroup": 2,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.color.lut.family",
+      "processors": [
+        "FX03.5"
+      ]
+    },
+    {
+      "family": "color.color-map",
+      "name": "色彩映射",
+      "displayGroup": 2,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.color.color-map.family",
+      "processors": [
+        "FX03.6",
+        "FX03.7",
+        "FX03.8",
+        "FX03.9",
+        "FX09.7"
+      ]
+    },
+    {
+      "family": "lighting.glow",
+      "name": "辉光与柔光",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.glow.family",
+      "processors": [
+        "FX04.0",
+        "FX13.2"
+      ]
+    },
+    {
+      "family": "lighting.star",
+      "name": "星芒",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.star.family",
+      "processors": [
+        "FX04.1"
+      ]
+    },
+    {
+      "family": "lighting.chromatic",
+      "name": "色散与通道偏移",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.chromatic.family",
+      "processors": [
+        "FX04.2"
+      ]
+    },
+    {
+      "family": "lighting.lens-scatter",
+      "name": "光束与镜头反光",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.lens-scatter.family",
+      "processors": [
+        "FX04.5",
+        "FX04.6"
+      ]
+    },
+    {
+      "family": "lighting.light-band",
+      "name": "光带与漏光",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.light-band.family",
+      "processors": [
+        "FX04.3",
+        "FX04.7"
+      ]
+    },
+    {
+      "family": "lighting.vignette",
+      "name": "暗角",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.vignette.family",
+      "processors": [
+        "FX04.4"
+      ]
+    },
+    {
+      "family": "lighting.local-light",
+      "name": "局部受光",
+      "displayGroup": 3,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.lighting.local-light.family",
+      "processors": [
+        "FX05.0",
+        "FX05.1",
+        "FX05.2",
+        "FX05.4"
+      ]
+    },
+    {
+      "family": "surface.outline",
+      "name": "描边与内光",
+      "displayGroup": 4,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.surface.outline.family",
+      "processors": [
+        "FX06.0",
+        "FX06.1"
+      ]
+    },
+    {
+      "family": "surface.edge-lines",
+      "name": "边缘线稿",
+      "displayGroup": 4,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.surface.edge-lines.family",
+      "processors": [
+        "FX06.2"
+      ]
+    },
+    {
+      "family": "surface.local-shadow",
+      "name": "独立阴影",
+      "displayGroup": 4,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.surface.local-shadow.family",
+      "processors": [
+        "FX05.5"
+      ]
+    },
+    {
+      "family": "surface.relief",
+      "name": "立体质感",
+      "displayGroup": 4,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.surface.relief.family",
+      "processors": [
+        "FX11.0",
+        "FX09.6"
+      ]
+    },
+    {
+      "family": "deformation.perspective-bend",
+      "name": "透视与弯曲",
+      "displayGroup": 5,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.deformation.perspective-bend.family",
+      "processors": [
+        "FX10.0",
+        "FX10.1"
+      ]
+    },
+    {
+      "family": "deformation.radial-shape",
+      "name": "局部变形",
+      "displayGroup": 5,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.deformation.radial-shape.family",
+      "processors": [
+        "FX10.2",
+        "FX10.3"
+      ]
+    },
+    {
+      "family": "deformation.refraction",
+      "name": "折射与波动",
+      "displayGroup": 5,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.deformation.refraction.family",
+      "processors": [
+        "FX10.4",
+        "FX07.2",
+        "FX07.3"
+      ]
+    },
+    {
+      "family": "deformation.displacement",
+      "name": "置换与扭曲",
+      "displayGroup": 5,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.deformation.displacement.family",
+      "processors": [
+        "FX10.5",
+        "FX10.6"
+      ]
+    },
+    {
+      "family": "deformation.slice-page",
+      "name": "分片与卷角",
+      "displayGroup": 5,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.deformation.slice-page.family",
+      "processors": [
+        "FX10.7",
+        "FX10.8"
+      ]
+    },
+    {
+      "family": "deformation.tiling",
+      "name": "重复排布",
+      "displayGroup": 5,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.deformation.tiling.family",
+      "processors": [
+        "FX10.9"
+      ]
+    },
+    {
+      "family": "compositing.region-mask",
+      "name": "区域遮罩",
+      "displayGroup": 6,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.compositing.region-mask.family",
+      "processors": [
+        "FX12.0",
+        "FX12.1"
+      ]
+    },
+    {
+      "family": "compositing.source-mask",
+      "name": "来源遮罩",
+      "displayGroup": 6,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.compositing.source-mask.family",
+      "processors": [
+        "FX12.2"
+      ]
+    },
+    {
+      "family": "compositing.alpha",
+      "name": "透明处理",
+      "displayGroup": 6,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.compositing.alpha.family",
+      "processors": [
+        "FX12.3",
+        "FX12.4",
+        "FX12.5"
+      ]
+    },
+    {
+      "family": "compositing.color-overlay",
+      "name": "颜色叠加",
+      "displayGroup": 6,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.compositing.color-overlay.family",
+      "processors": [
+        "FX12.9"
+      ]
+    },
+    {
+      "family": "compositing.blend",
+      "name": "素材混合",
+      "displayGroup": 6,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.compositing.blend.family",
+      "processors": [
+        "FX12.6"
+      ]
+    },
+    {
+      "family": "compositing.texture-overlay",
+      "name": "纹理覆盖",
+      "displayGroup": 6,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.compositing.texture-overlay.family",
+      "processors": [
+        "FX12.7"
+      ]
+    },
+    {
+      "family": "temporal.echo",
+      "name": "多重残像",
+      "displayGroup": 7,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.temporal.echo.family",
+      "processors": [
+        "FX01.7"
+      ]
+    },
+    {
+      "family": "temporal.frame-rate",
+      "name": "定格降帧",
+      "displayGroup": 7,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.temporal.frame-rate.family",
+      "processors": [
+        "FX14.0"
+      ]
+    },
+    {
+      "family": "temporal.auto-motion",
+      "name": "自动运动",
+      "displayGroup": 7,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.temporal.auto-motion.family",
+      "processors": [
+        "FX11.2",
+        "FX11.3",
+        "FX13.3"
+      ]
+    },
+    {
+      "family": "temporal.flicker",
+      "name": "节奏闪烁",
+      "displayGroup": 7,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.temporal.flicker.family",
+      "processors": [
+        "FX11.4"
+      ]
+    },
+    {
+      "family": "generator.falling",
+      "name": "飘落粒子",
+      "displayGroup": 8,
+      "scope": "independent-generator",
+      "route": "FxPanel + menu / GeneratorsPanel",
+      "modes": [
+        "rain",
+        "snow",
+        "sakura",
+        "confetti"
+      ]
+    },
+    {
+      "family": "generator.drifting",
+      "name": "漂浮粒子",
+      "displayGroup": 8,
+      "scope": "independent-generator",
+      "route": "FxPanel + menu / GeneratorsPanel",
+      "modes": [
+        "dust",
+        "ember"
+      ]
+    },
+    {
+      "family": "generator.fireworks",
+      "name": "烟花",
+      "displayGroup": 8,
+      "scope": "independent-generator",
+      "route": "FxPanel + menu / GeneratorsPanel",
+      "modes": [
+        "fireworks"
+      ]
+    },
+    {
+      "family": "generator.fire",
+      "name": "火焰",
+      "displayGroup": 8,
+      "scope": "independent-generator",
+      "route": "FxPanel + menu / GeneratorsPanel",
+      "modes": [
+        "fire"
+      ]
+    },
+    {
+      "family": "generator.cloud",
+      "name": "云雾",
+      "displayGroup": 8,
+      "scope": "independent-generator",
+      "route": "FxPanel + menu / GeneratorsPanel",
+      "modes": [
+        "cloud"
+      ]
+    },
+    {
+      "family": "generator.water",
+      "name": "程序水面",
+      "displayGroup": 8,
+      "scope": "independent-generator",
+      "route": "FxPanel + menu / GeneratorsPanel",
+      "modes": [
+        "sea"
+      ]
+    },
+    {
+      "family": "style.pixel",
+      "name": "像素与色板",
+      "displayGroup": 9,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.style.pixel.family",
+      "processors": [
+        "FX01.8",
+        "FX09.4"
+      ]
+    },
+    {
+      "family": "style.painting",
+      "name": "绘画重绘",
+      "displayGroup": 9,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.style.painting.family",
+      "processors": [
+        "FX09.0",
+        "FX09.1",
+        "FX09.2",
+        "FX09.3",
+        "FX09.8"
+      ]
+    },
+    {
+      "family": "style.characters",
+      "name": "字符显示",
+      "displayGroup": 9,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.style.characters.family",
+      "processors": [
+        "FX09.5",
+        "FX08.90"
+      ]
+    },
+    {
+      "family": "style.screen",
+      "name": "屏幕模拟",
+      "displayGroup": 9,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.style.screen.family",
+      "processors": [
+        "FX08.3",
+        "FX13.0",
+        "FX08.9"
+      ]
+    },
+    {
+      "family": "style.signal",
+      "name": "信号与故障",
+      "displayGroup": 9,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.style.signal.family",
+      "processors": [
+        "FX08.0",
+        "FX08.1",
+        "FX08.2",
+        "FX08.5",
+        "FX08.7"
+      ]
+    },
+    {
+      "family": "style.scan-grain",
+      "name": "扫描与磨损",
+      "displayGroup": 9,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.style.scan-grain.family",
+      "processors": [
+        "FX08.4",
+        "FX08.8"
+      ]
+    },
+    {
+      "family": "transition.motion-entry",
+      "name": "运动进出",
+      "displayGroup": 10,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.transition.motion-entry.family",
+      "processors": [
+        "FX15.1"
+      ]
+    },
+    {
+      "family": "transition.reveal",
+      "name": "遮罩揭幕",
+      "displayGroup": 10,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.transition.reveal.family",
+      "processors": [
+        "FX15.0"
+      ]
+    },
+    {
+      "family": "transition.burn",
+      "name": "燃烧溶解",
+      "displayGroup": 10,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.transition.burn.family",
+      "processors": [
+        "FX12.8"
+      ]
+    },
+    {
+      "family": "transition.crt-switch",
+      "name": "CRT 开关机",
+      "displayGroup": 10,
+      "scope": "layer-instance",
+      "route": "spatial.fx34.{owner}.transition.crt-switch.family",
+      "processors": [
+        "FX08.6"
+      ]
+    },
+    {
+      "family": "transition.widescreen",
+      "name": "21:9 黑边",
+      "displayGroup": 10,
+      "scope": "stage",
+      "route": "spatial.fx380.widescreen.enabled + spatial.fx380.widescreen.progress",
+      "parameter": "composite:widescreenProgress"
+    }
+  ]
+}

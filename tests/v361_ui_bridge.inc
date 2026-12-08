@@ -1,9 +1,60 @@
 // QA-only native controls; never linked into the distributed plugin.
+class FxWindowTrace final : public QObject {
+public:
+    QJsonArray shows;
+    bool recording=false;
+    bool eventFilter(QObject* object,QEvent* event) override {
+        if(recording && event->type()==QEvent::Show){
+            auto* widget=qobject_cast<QWidget*>(object);
+            if(widget && widget->isWindow())
+                shows.append(QJsonObject{{"class",widget->metaObject()->className()},{"name",widget->objectName()},{"type",int(widget->windowType())}});
+        }
+        return false;
+    }
+};
 QJsonObject v361Ui(const QJsonObject& command,bool& ok){
     QJsonObject info;auto*p=panel();if(!p){ok=false;return info;}
     const auto action=command["action"].toString();const auto name=command["widget"].toString();
     auto*w=p->findChild<QWidget*>(name);
-    if(action=="ui-scroll"){
+    if(w&&!w->isVisible()){
+        for(auto* candidate:p->findChildren<QWidget*>(name))
+            if(candidate->isVisible()){w=candidate;break;}
+    }
+    if(action=="ui-fx-shows"){
+        static FxWindowTrace trace;
+        if(command["start"].toBool()){trace.shows={};trace.recording=true;qApp->installEventFilter(&trace);}
+        else {trace.recording=false;qApp->removeEventFilter(&trace);}
+        info["shows"]=trace.shows;
+    }else if(action=="ui-fx-width"){
+        auto*page=p->findChild<QWidget*>("spatial.fx-panel34");
+        auto*s=p->findChild<QScrollArea*>("spatial.fx-scroll34");
+        ok&=page && s;
+        if(page && s){
+            if(command.contains("width"))page->setFixedWidth(command["width"].toInt());
+            info["viewportWidth"]=s->viewport()->width();
+            info["contentWidth"]=s->widget()->width();
+            info["horizontalMaximum"]=s->horizontalScrollBar()->maximum();
+            QJsonArray fields;
+            for(auto*spin:page->findChildren<QDoubleSpinBox*>()){
+                auto*line=spin->findChild<QLineEdit*>();
+                if(!line||!line->isVisible())continue;
+                const auto inner=line->contentsRect().marginsRemoved(line->textMargins());
+                fields.append(QJsonObject{{"name",spin->objectName()},{"innerH",inner.height()},{"fontH",line->fontMetrics().height()},{"innerW",inner.width()},{"textW",line->fontMetrics().horizontalAdvance(line->text())},{"rowH",spin->height()}});
+            }
+            info["fields"]=fields;
+            if(command.contains("capture"))page->grab().save(output+"/"+QFileInfo(command["capture"].toString()).fileName());
+        }
+    }else if(action=="ui-light-width"){
+        auto*page=p->findChild<QWidget*>("spatial-light-page");
+        auto*s=page?qobject_cast<QScrollArea*>(page->parentWidget()->parentWidget()):nullptr;
+        ok&=s!=nullptr;
+        if(s){
+            if(command.contains("width"))s->setFixedWidth(command["width"].toInt());
+            info["viewportWidth"]=s->viewport()->width();
+            info["contentWidth"]=page->width();
+            info["horizontalMaximum"]=s->horizontalScrollBar()->maximum();
+        }
+    }else if(action=="ui-scroll"){
         auto*s=qobject_cast<QScrollArea*>(w);ok&=s!=nullptr;if(s){if(command.contains("target")){auto*t=p->findChild<QWidget*>(command["target"].toString());ok&=t!=nullptr;if(t)s->ensureWidgetVisible(t,0,80);}else s->verticalScrollBar()->setValue(command["value"].toInt());}
     }else if(action=="ui-help-hover"){
         ok&=w!=nullptr;if(w){auto*host=w->window();host->raise();host->activateWindow();QCursor::setPos(w->mapToGlobal(w->rect().center()));QEvent enter(QEvent::Enter);QApplication::sendEvent(w,&enter);}
@@ -16,7 +67,7 @@ QJsonObject v361Ui(const QJsonObject& command,bool& ok){
                 if(!shot.isEmpty())m->grab().save(output+"/"+shot);
                 if(selected.isEmpty()){m->close();return;}
                 for(auto*a:m->actions())if(a->objectName()==selected&&a->isEnabled()){
-                    if(!confirm.isEmpty())QTimer::singleShot(50,qApp,[confirm]{for(auto*w:QApplication::topLevelWidgets())if(auto*b=qobject_cast<QMessageBox*>(w))if(b->isVisible()){auto answer=confirm=="yes"?QMessageBox::Yes:confirm=="ok"?QMessageBox::Ok:QMessageBox::Cancel;if(auto*button=b->button(answer))button->click();}});
+                    if(!confirm.isEmpty())QTimer::singleShot(50,qApp,[confirm]{for(auto*w:QApplication::topLevelWidgets())if(auto*b=qobject_cast<QMessageBox*>(w))if(b->isVisible()){auto answer=confirm=="yes"?QMessageBox::Yes:confirm=="ok"?QMessageBox::Ok:confirm=="no"?QMessageBox::No:QMessageBox::Cancel;if(auto*button=b->button(answer))button->click();}});
                     m->setActiveAction(a);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(m,&enter);return;
                 }m->close();return;
             }});
@@ -27,7 +78,7 @@ QJsonObject v361Ui(const QJsonObject& command,bool& ok){
         if(b&&b->isEnabled()){
             const auto confirm=command["confirm"].toString();
             QTimer::singleShot(0,b,[b,confirm]{
-                if(!confirm.isEmpty())QTimer::singleShot(80,qApp,[confirm]{for(auto*d:QApplication::topLevelWidgets())if(auto*m=qobject_cast<QMessageBox*>(d))if(m->isVisible()){const auto answer=confirm=="yes"?QMessageBox::Yes:confirm=="ok"?QMessageBox::Ok:QMessageBox::Cancel;if(auto*button=m->button(answer))button->click();}});
+                if(!confirm.isEmpty())QTimer::singleShot(80,qApp,[confirm]{for(auto*d:QApplication::topLevelWidgets())if(auto*m=qobject_cast<QMessageBox*>(d))if(m->isVisible()){const auto answer=confirm=="yes"?QMessageBox::Yes:confirm=="ok"?QMessageBox::Ok:confirm=="no"?QMessageBox::No:QMessageBox::Cancel;if(auto*button=m->button(answer))button->click();}});
                 b->click();
             });
         }

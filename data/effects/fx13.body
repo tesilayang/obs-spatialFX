@@ -1,3 +1,4 @@
+uniform texture2d blur_image;
 float3 fx13Soft(float3 base,float3 blendcol)
 {
     float3 d=lerp(((16.0*base-12.0)*base+4.0)*base,sqrt(max(base,0.0)),step(0.25,base));
@@ -40,7 +41,7 @@ float4 fxApply(float2 uv)
     }
     if(effect_id==1)return col; // Final stage mask is evaluated after composition.
     if(effect_id==2){
-        float4 softcol=blurAt(uv,p0.x);
+        float4 softcol=straight(blur_image.Sample(fx_sampler,uv));
         float3 blurred=lerp(softcol.rgb,softcol.rgb*tint.rgb,p1.x);
         float3 mixed=1.0-(1.0-col.rgb)*(1.0-blurred);
         if(p0.z>0.5&&p0.z<1.5)mixed=fx13Soft(col.rgb,blurred);

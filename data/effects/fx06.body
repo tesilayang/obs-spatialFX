@@ -1,3 +1,13 @@
+uniform texture2d blur_image;
+float4 fx06Gradient(float position)
+{
+    if (gradient_enabled < 0.5) return float4(lerp(tint.rgb,tint2.rgb,saturate(position)),1.0);
+    // Texel centers preserve the CPU ramp endpoints; texture RGB is linear premultiplied.
+    float4 color = gradient_texture.Sample(fx_sampler,float2((saturate(position)*255.0+0.5)/256.0,0.5));
+    float3 linearColor = color.a>0.00001 ? color.rgb/color.a : float3(0,0,0);
+    float3 rgb = lerp(linearColor*12.92,1.055*pow(max(linearColor,0.0),1.0/2.4)-0.055,step(0.0031308,linearColor));
+    return float4(rgb,color.a);
+}
 float4 fxApply(float2 uv)
 {
     float4 c = src(uv);
@@ -17,11 +27,23 @@ float4 fxApply(float2 uv)
         float edge = saturate(largest - c.a);
         if (p0.x > 0.5) edge = saturate(c.a - smallest);
         edge = smoothstep(0.0, p0.w, edge) * p0.z;
-        if (p0.x < 0.5) return over(c, float4(tint.rgb, edge));
-        return float4(lerp(c.rgb, tint.rgb, edge), c.a);
+        float4 stroke = float4(tint.rgb,1.0);
+        // 4 mode, 5/6 center XY, 7 angle, 8 range, 9/10 XY scale, 11 reverse.
+        if (p1.x > 0.5) {
+            float shortSide=max(min(canvas_size.x,canvas_size.y),1.0);
+            float2 offset=(uv-p1.yz)*canvas_size/shortSide;
+            float2 axes=max(p2.yz,float2(0.01,0.01));
+            float position=0.0;
+            if(p1.x<1.5){float angle=p1.w*0.01745329252;position=dot(offset/axes,float2(cos(angle),sin(angle)))/max(p2.x,0.01)+0.5;}
+            else position=length(offset/axes)*2.0/max(p2.x,0.01);
+            if(p2.w>0.5)position=1.0-position;
+            stroke=fx06Gradient(position);
+        }
+        if (p0.x < 0.5) return over(c, float4(stroke.rgb, edge*stroke.a));
+        return float4(lerp(c.rgb, stroke.rgb, edge*stroke.a), c.a);
     }
     if (effect_id == 1) {
-        float blurred_alpha = blurAt(uv, p0.x).a;
+        float blurred_alpha = blur_image.Sample(fx_sampler,uv).a;
         float edge = saturate((c.a - blurred_alpha) * 2.0);
         float glow = pow(edge, p0.z) * p0.y;
         return float4(c.rgb + tint.rgb * glow, c.a);

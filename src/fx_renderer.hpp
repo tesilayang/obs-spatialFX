@@ -5,6 +5,8 @@
 #include <memory>
 #include <cmath>
 namespace spatial {
+// Module-load thread: stage rendering reads immutable shader text only.
+void primeFxShaders();
 struct FxClockSample {double elapsed=0;uint64_t epoch=0;bool advance=false;};
 // Render-thread policy only: no graphics resources, UI access, or wall-clock reads.
 class FxPlaybackClock {
@@ -30,6 +32,7 @@ public:
  }
 };
 struct FxRenderContext {
+ gs_texture_t*normalTexture=nullptr;
  uint64_t frame=0;double elapsed=0;uint32_t width=1,height=1;Vec3 position{};
  uint64_t historyEpoch=0;bool advanceHistory=true,timelineClock=false;
  uint32_t sourceWidth=1,sourceHeight=1;
@@ -50,6 +53,7 @@ class FxRenderer {
 public:
  FxRenderer();~FxRenderer();
  void beginFrame(const std::vector<Layer>&);
+ gs_texture_t*prepareSource(const Layer&,gs_texture_t*,const FxRenderContext&);
  FxRenderResult process(const Layer&,gs_texture_t*,const FxRenderContext&,const std::vector<gs_texture_t*>&);
  uint64_t allocations()const;uint64_t passes()const;uint64_t failures()const;
 private:

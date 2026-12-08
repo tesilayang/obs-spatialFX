@@ -1,4 +1,5 @@
 #include "graphics.hpp"
+#include "../reveal_kernel.hpp"
 #include <obs-module.h>
 #include <graphics/vec2.h>
 #include <graphics/vec3.h>
@@ -6,11 +7,13 @@
 #include <util/bmem.h>
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 namespace spatial::presets {
 namespace {
 // Original analytic shape shader. Embedded so the installer has no new shader asset.
-constexpr const char*code=R"EFFECT(
+const std::string code=R"EFFECT(
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float4 depths;
@@ -51,56 +54,8 @@ float boxDistance(float2 p,float2 halfsize){
  float2 q=abs(p)-halfsize;return length(max(q,0.0))+min(max(q.x,q.y),0.0);
 }
 float lineDistance(float value){return abs(frac(value/pattern.x+.5)-.5)*pattern.x-dimensions.z*.5;}
-float hashCell(float2 p){return frac(sin(dot(p,float2(127.1,311.7))+reveal_detail)*43758.5453);}
-float starDistance(float2 p){
- // Exact polygon edges alternate between outer and inner radii.
- float angle=atan2(p.y,p.x)+1.57079632679;
- angle=angle-floor(angle/6.28318530718)*6.28318530718;
- float sector=floor(angle/.628318530718);
- float a=sector*.628318530718-1.57079632679;
- float r0=fmod(sector,2.0)<.5?1.0:.38196601125;
- float r1=1.38196601125-r0;
- float2 start=float2(cos(a),sin(a))*r0;
- float2 finish=float2(cos(a+.628318530718),sin(a+.628318530718))*r1;
- float2 edge=finish-start;
- float2 ray=p/max(length(p),.000001);
- float crossRay=ray.x*edge.y-ray.y*edge.x;
- float radius=(start.x*edge.y-start.y*edge.x)/max(abs(crossRay),.000001)*sign(crossRay);
- return length(p)-radius;
-}
-float revealCoverage(float2 p){
- float2 uv=p/dimensions.xy+.5;
- float2 q=(uv-.5)*2.0;
- float progress=reveal_progress;
- if(progress<=.00001)return 0.0;
- if(progress>=.99999)return 1.0;
- float metric=uv.x;
- float feather=.003;
- if(reveal==2)feather=.09;
- if(reveal==3)metric=(uv.x+uv.y)*.5;
- if(reveal==4)metric=abs(q.x);
- if(reveal==5){float2 circle=q*dimensions.xy/min(dimensions.x,dimensions.y);metric=length(circle)/length(dimensions.xy/min(dimensions.x,dimensions.y));}
- if(reveal==6)metric=length(q)/1.41421356237;
- if(reveal==7)metric=max(abs(q.x),abs(q.y));
- if(reveal==8)metric=(abs(q.x)+abs(q.y))*.5;
- if(reveal==9){float a=atan2(q.y,q.x);float r=cos(3.14159265359/6.0)/cos(fmod(a+12.5663706144,1.0471975512)-.5235987756);metric=length(q)/max(.001,r)*.62;}
- if(reveal==10){float star=starDistance(q);metric=(length(q)/max(length(q)-star,.000001))*.7;}
- if(reveal==11)metric=frac(atan2(q.y,q.x)/6.28318530718+.25);
- if(reveal==12)metric=frac(uv.x*10.0);
- if(reveal==13)metric=frac(uv.x*10.0)*.3+floor(uv.x*10.0)/10.0*.7;
- if(reveal==14)metric=frac((uv.x+uv.y*.6)*10.0);
- if(reveal==15)metric=frac(uv.x*10.0)*.15+floor(uv.y*8.0)/8.0*.85;
- float2 cell=floor(uv*float2(12.0,8.0));
- float2 local=frac(uv*float2(12.0,8.0))-.5;
- if(reveal==16)metric=max(abs(local.x),abs(local.y))*1.35+frac((cell.x+cell.y)*.5)*.65;
- if(reveal==17)metric=hashCell(cell)*.8+max(abs(local.x),abs(local.y))*.4;
- if(reveal==18)metric=length((cell+.5)/float2(12.0,8.0)-.5)*1.15+max(abs(local.x),abs(local.y))*.35;
- if(reveal==19)metric=(cell.x/12.0+cell.y/8.0)*.4+max(abs(local.x),abs(local.y))*.4;
- if(reveal==20)metric=uv.x+.055*sin(uv.y*18.8495559215+reveal_detail);
- if(reveal==21)metric=hashCell(cell)*.35+length(local)*.92;
- if(reveal==22)metric=length(local)/.70710678118;
- return 1.0-smoothstep(progress-feather,progress+feather,metric);
-}
+)EFFECT"+std::string(revealKernel)+R"EFFECT(
+float revealCoverage(float2 p){return sharedRevealCoverage(p/dimensions.xy+.5,dimensions.xy,reveal,reveal_progress,reveal_detail,.003,float2(12,8));}
 float coverage(float2 p){
  float2 halfsize=dimensions.xy*.5;
  float d=boxDistance(p,halfsize);
@@ -181,12 +136,13 @@ bool valid(const EvaluatedGeometry&g){
 }
 struct GraphicsRenderer::Impl {
  gs_effect_t*effect=nullptr;gs_vertbuffer_t*vertices=nullptr;gs_texture_t*white=nullptr;
+ struct Coverage {gs_texrender_t*target=nullptr;uint32_t width=0,height=0;};std::map<std::string,Coverage>coverage;
  std::array<std::array<gs_texrender_t*,2>,64>surfaces{};
  bool attempted=false;uint32_t vertexCount=4;bool triangles=false;uint64_t allocated=0,draws=0,errors=0;
- ~Impl(){for(auto&slot:surfaces)for(auto*surface:slot)gs_texrender_destroy(surface);gs_vertexbuffer_destroy(vertices);gs_effect_destroy(effect);gs_texture_destroy(white);}
+ ~Impl(){for(auto&entry:coverage)gs_texrender_destroy(entry.second.target);for(auto&slot:surfaces)for(auto*surface:slot)gs_texrender_destroy(surface);gs_vertexbuffer_destroy(vertices);gs_effect_destroy(effect);gs_texture_destroy(white);}
  bool resources(){
   if(attempted)return effect&&vertices&&white;attempted=true;char*error=nullptr;
-  effect=gs_effect_create(code,"spatial-v36-geometry",&error);
+  effect=gs_effect_create(code.c_str(),"spatial-v36-geometry",&error);
   if(!effect){++errors;blog(LOG_ERROR,"[SpatialFX 3.6] geometry shader failed: %s",error?error:"");}bfree(error);if(!effect)return false;
   auto*data=gs_vbdata_create();data->num=384;data->points=static_cast<vec3*>(bzalloc(sizeof(vec3)*384));
   data->num_tex=1;data->tvarray=static_cast<gs_tvertarray*>(bzalloc(sizeof(gs_tvertarray)));data->tvarray[0].width=2;data->tvarray[0].array=bzalloc(sizeof(vec2)*384);
@@ -232,6 +188,15 @@ bool GraphicsRenderer::drawFragment(const EvaluatedGeometry&g,const SurfacePolyg
  }
  s.vertexCount=uint32_t(out);s.triangles=true;gs_vertexbuffer_flush(s.vertices);gs_load_vertexbuffer(s.vertices);gs_load_indexbuffer(nullptr);
  gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);s.render();return true;
+}
+std::vector<gs_texture_t*>GraphicsRenderer::coverageTextures(const std::vector<EvaluatedGeometry>&items){
+ auto&s=*impl;std::vector<gs_texture_t*>out(items.size(),nullptr);std::set<std::string>active;
+ for(size_t i=0;i<items.size();++i){const auto&g=items[i];if(!valid(g)||g.geometry.mode==Mode::Mask||g.geometry.screenFixed||!s.resources())continue;
+  const double width=g.geometry.width*(g.geometry.shape==Shape::Parallelogram?1+std::abs(g.geometry.shear):1),height=g.geometry.height;const double ratio=std::min(1.,256./std::max(width,height));const auto w=std::max(1u,uint32_t(std::ceil(width*ratio))),h=std::max(1u,uint32_t(std::ceil(height*ratio)));active.insert(g.geometry.instanceId);auto&cache=s.coverage[g.geometry.instanceId];if(!cache.target)cache.target=gs_texrender_create(GS_RGBA,GS_ZS_NONE);if(!cache.target)continue;gs_texrender_reset(cache.target);if(!gs_texrender_begin(cache.target,w,h))continue;
+  if(cache.width!=w||cache.height!=h){++s.allocated;cache.width=w;cache.height=h;}vec4 clear;vec4_zero(&clear);gs_clear(GS_CLEAR_COLOR,&clear,0,0);gs_enable_depth_test(false);gs_ortho(0,float(w),0,float(h),-100,100);
+  auto local=g;local.geometry.screenFixed=true;local.plane={};local.plane.scaleX=w/width;local.plane.scaleY=h/height;draw(local,Camera{},w,h);gs_texrender_end(cache.target);out[i]=gs_texrender_get_texture(cache.target);
+ }
+ for(auto i=s.coverage.begin();i!=s.coverage.end();)if(!active.count(i->first)){gs_texrender_destroy(i->second.target);i=s.coverage.erase(i);}else++i;return out;
 }
 gs_texture_t*GraphicsRenderer::mask(size_t slot,gs_texture_t*input,const Receiver&receiver,const std::vector<EvaluatedGeometry>&geometries,const Camera&camera,uint32_t,uint32_t height){
  if(!input||slot>=impl->surfaces.size())return input;

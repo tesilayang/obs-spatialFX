@@ -9,7 +9,7 @@ inline std::vector<bool> fxCaptureLayers(const std::vector<Layer>&layers){
   const auto&layer=layers[i];
   if(!layer.visible||!layer.enabled)continue;
   required[i]=true;
-  for(const auto&definition:fxCatalog())if(const auto*effect=activeFx(layer.fx,definition)){
+  for(const auto&fx:layer.fx.effects)if(fxEnabled(layer.fx,fx)){const auto*effect=&fx;
    if(effect->reference.empty())continue;
    for(size_t j=0;j<layers.size();++j)if(layers[j].instanceId==effect->reference){required[j]=true;break;}
   }

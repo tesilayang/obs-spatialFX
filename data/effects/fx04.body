@@ -1,8 +1,45 @@
 uniform texture2d blur_image;
-float3 fx04_bright(float4 c, float threshold)
+uniform float4 lens_seed_rect;
+uniform float4 lens_bounds;
+uniform float4 lens_crop;
+uniform float2 lens_compress;
+float2 fx04_lens_uv(float2 uv){
+    // Outside a large layer, continuously fit the complete reflection or ray
+    // inside its guard. The original source and the first third of the guard
+    // retain unit scale. At the outer edge the inverse map tends to infinity.
+    float2 offset=uv-clamp(uv,lens_crop.xy,lens_crop.zw);
+    float2 margin=max(lens_crop.xy-lens_bounds.xy,float2(.0001,.0001));
+    float2 remaining=margin*(2.0/3.0);
+    float2 distance=max(abs(offset)-margin/3.0,0.0);
+    float2 extra=distance*distance/max(remaining-distance,float2(.00001,.00001));
+    return uv+sign(offset)*extra*lens_compress;
+}
+float3 fx04_seed(float2 uv)
 {
-    float y = max(max(c.r, c.g), c.b);
-    return c.rgb * c.a * max(y - threshold, 0.0) / max(y, 0.00001);
+    float2 q=lens_seed_rect.xy+uv*lens_seed_rect.zw;
+    if(q.x<0||q.y<0||q.x>1||q.y>1)return float3(0,0,0);
+    return blur_image.SampleLevel(fx_sampler,q,0).rgb;
+}
+float fx04_boundary(float2 uv){
+    // At very large extents the renderer bounds temporary texture memory.
+    // Feather the last few pixels of that guard instead of ending on a line.
+    float2 inside=min(uv-lens_bounds.xy,lens_bounds.zw-uv)*canvas_size;
+    float2 fade=lerp(float2(1,1),smoothstep(float2(0,0),float2(12,12),inside),
+                     step(float2(.0001,.0001),content_rect.xy));
+    return min(fade.x,fade.y);
+}
+float3 fx04_rays(float2 uv){
+    float2 center=p0.xy;
+    float2 destination=fx04_lens_uv(uv);
+    float3 beams=float3(0,0,0);
+    float weights=0;
+    for(int k=0;k<32;++k){
+        float t=(float(k)+.5)/32;
+        float weight=exp(-t*p1.x);
+        beams+=fx04_seed(center+(destination-center)/(1+t*p0.z))*weight;
+        weights+=weight;
+    }
+    return beams/max(weights,.00001)*p1.y*fx04_boundary(uv);
 }
 
 // Convert emitted light to coverage as well as RGB. Adding RGB while keeping
@@ -75,34 +112,20 @@ float4 fxApply(float2 uv)
         return float4(c.rgb * (1.0 - edge * p1.y), c.a);
     }
     if (effect_id == 5) {
-        float2 toward_center = (float2(p0.x, p0.y) - uv) * p0.z;
-        float3 beams = float3(0.0, 0.0, 0.0);
-        float weights = 0.0;
-        for (int k = 0; k < 12; k++) {
-            float t = (float(k) + 0.5) / 12.0;
-            float weight = exp(-t * p1.x);
-            beams += fx04_bright(src(uv + toward_center * t), p0.w) * weight;
-            weights += weight;
-        }
-        return float4(c.rgb + beams / max(weights, 0.00001) * p1.y, c.a);
+        return fx04_emit(c,blur_image.Sample(fx_sampler,fxTextureUV(uv)).rgb);
     }
     if (effect_id == 6) {
         float3 ghosts = float3(0.0, 0.0, 0.0);
+        float2 reflected=fx04_lens_uv(uv)-.5;
         for (int k = 0; k < 6; k++) {
             if (float(k) < floor(p1.x + 0.5)) {
                 float scale = 0.4 + (float(k) + 1.0) * p0.y;
-                float2 ghost_uv = 0.5 - (uv - 0.5) / scale;
-                float2 dx = float2(pixel_size.x * p0.z, 0.0);
-                float2 dy = float2(0.0, pixel_size.y * p0.z);
-                float3 bright = fx04_bright(src(ghost_uv - dx), p0.x);
-                bright += fx04_bright(src(ghost_uv + dx), p0.x);
-                bright += fx04_bright(src(ghost_uv - dy), p0.x);
-                bright += fx04_bright(src(ghost_uv + dy), p0.x);
+                float2 ghost_uv = 0.5 - reflected / scale;
                 float3 spectral = 0.65 + 0.35 * cos(float3(0.0, 2.1, 4.2) + float(k) * 1.7);
-                ghosts += bright * spectral * 0.25 / (1.0 + float(k) * 0.5);
+                ghosts += fx04_seed(ghost_uv) * spectral / (1.0 + float(k) * 0.5);
             }
         }
-        return float4(c.rgb + ghosts * p0.w, c.a);
+        return fx04_emit(c,ghosts*p0.w*fx04_boundary(uv));
     }
     if (effect_id == 7) {
         float edge_distance = uv.x;

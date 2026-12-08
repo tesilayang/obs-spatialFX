@@ -107,7 +107,7 @@ void SpatialDock::removeLayer(){if(editor)editor->removeSelectedObject();}
 void SpatialDock::confirmRemoveLayer(){
     const int row=selectedLayer();if(row<0||size_t(row)>=model.layers.size())return;removeLayer();
 }
-void SpatialDock::restoreAll(){for(const auto&l:model.layers)restoreLayer(l);model.layers.clear();syncLayers();syncV2();commit();message(tr8("原图层可见状态已还原，舞台列表已清空。"));}
+void SpatialDock::restoreAll(){for(const auto&l:model.layers){restoreLayer(l);removeLayerGenerators(model,l.instanceId);}model.layers.clear();syncLayers();syncV2();commit();message(tr8("原图层可见状态已还原，舞台列表已清空。"));}
 QString SpatialDock::configFile(const char *name){char*path=obs_module_config_path(name);QString file=path?QString::fromUtf8(path):QString();bfree(path);if(!file.isEmpty())QDir().mkpath(QFileInfo(file).absolutePath());return file;}
 namespace { void cameraTrack(StageModel&m,const Camera&a,const Camera&b,double end){
  m.cameraAnimation.clear();const double av[]={a.position.x,a.position.y,a.position.z,a.rotation.x,a.rotation.y,a.rotation.z,a.fov},bv[]={b.position.x,b.position.y,b.position.z,b.rotation.x,b.rotation.y,b.rotation.z,b.fov};const char*ids[]={"x","y","z","rx","ry","rz","fov"};for(size_t i=0;i<7;++i){auto&c=m.cameraAnimation[ids[i]];c.enabled=true;AnimKey first{0,av[i]};first.interpolation=Interpolation::EaseBoth;c.put(first);c.put({toTime(end),bv[i]});}}

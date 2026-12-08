@@ -1,3 +1,7 @@
+uniform texture2d gradient_texture;
+uniform float gradient_enabled;
+uniform texture2d normal_texture;
+uniform float normal_texture_valid;
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform texture2d auxiliary;

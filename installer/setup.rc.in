@@ -1,6 +1,6 @@
 1 VERSIONINFO
-FILEVERSION 3,7,1,0
-PRODUCTVERSION 3,7,1,0
+FILEVERSION 3,8,0,0
+PRODUCTVERSION 3,8,0,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -10,10 +10,10 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "OBS Spatial FX contributors"
    VALUE "FileDescription", "OBS Spatial FX Setup"
-   VALUE "FileVersion", "3.7.1"
+   VALUE "FileVersion", "3.8.0"
    VALUE "ProductName", "OBS Spatial FX"
-   VALUE "ProductVersion", "3.7.1"
-   VALUE "OriginalFilename", "OBS_Spatial_FX_V3.7.1_Setup.exe"
+   VALUE "ProductVersion", "3.8.0"
+   VALUE "OriginalFilename", "OBS_Spatial_FX_V3.8.0_Setup.exe"
   END
  END
  BLOCK "VarFileInfo"
@@ -47,3 +47,5 @@ END
 
 217 RCDATA "@CMAKE_SOURCE_DIR@/data/effects/fx_smaa.body"
 218 RCDATA "@CMAKE_SOURCE_DIR@/data/effects/AA_NOTICES.txt"
+
+219 RCDATA "@CMAKE_SOURCE_DIR@/data/effects/fx15.body"

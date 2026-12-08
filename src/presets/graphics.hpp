@@ -19,6 +19,7 @@ public:
  GraphicsRenderer();~GraphicsRenderer();
  bool draw(const EvaluatedGeometry&,const Camera&,uint32_t canvasWidth,uint32_t canvasHeight);
  bool drawFragment(const EvaluatedGeometry&,const SurfacePolygon&,const Camera&,uint32_t canvasWidth,uint32_t canvasHeight);
+ std::vector<gs_texture_t*>coverageTextures(const std::vector<EvaluatedGeometry>&);
  gs_texture_t*mask(size_t slot,gs_texture_t*,const Receiver&,
                   const std::vector<EvaluatedGeometry>&,const Camera&,uint32_t canvasWidth,uint32_t canvasHeight);
  uint64_t allocations()const;uint64_t passes()const;uint64_t failures()const;

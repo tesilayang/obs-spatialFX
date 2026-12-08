@@ -19,7 +19,7 @@ obs_data_t*data(const QJsonObject&o){return obs_data_create_from_json(QJsonDocum
 QString fresh(){return QUuid::createUuid().toString(QUuid::WithoutBraces);}
 QString unique(const QString&base,QSet<QString>&reserved){QString name=base;for(int i=2;;++i){auto*s=obs_get_source_by_name(name.toUtf8().constData());bool used=s||reserved.contains(name);obs_source_release(s);if(!used){reserved.insert(name);return name;}name=base+QString(" %1").arg(i);}}
 QJsonValue remap(QJsonValue v,const QMap<QString,QString>&ids,const QMap<QString,QString>&names,const QString&key={}){
- if(v.isObject()){auto o=v.toObject();o.remove("canvas_uuid");for(auto it=o.begin();it!=o.end();++it)it.value()=remap(it.value(),ids,names,it.key());return o;}
+ if(v.isObject()){auto o=v.toObject();o.remove("canvas_uuid");const bool effect=o.contains("instance_id")&&spatial::fxDefinition(o["id"].toString().toStdString());for(auto it=o.begin();it!=o.end();++it){if(effect&&it.key()=="id")continue;it.value()=remap(it.value(),ids,names,it.key());}return o;}
  if(v.isArray()){auto a=v.toArray();for(int i=0;i<a.size();++i)a[i]=remap(a[i],ids,names,key);return a;}
  if(v.isString()){QString s=v.toString();if(ids.contains(s))return ids[s];if((key=="name"||key=="label"||key=="sidechain_source")&&names.contains(s))return names[s];}
  return v;
@@ -72,7 +72,7 @@ QJsonObject captureScene(obs_source_t*root,QString&error){
   obs_source_release(s);
   if(sources.size()>10000){for(size_t j=i+1;j<queue.size();++j)obs_source_release(queue[j]);error=QString::fromUtf8("场景依赖超过 10000 个来源。");return {};}
  }
- return QJsonObject{{"format","obs-spatial-fx-project"},{"version",1},{"plugin_version","3.7.0"},{"obs_version",str(obs_get_version_string())},{"created_utc",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},{"scene_name",str(obs_source_get_name(root))},{"root_uuid",str(obs_source_get_uuid(root))},{"sources",sources},{"requirements",requirements}};
+ return QJsonObject{{"format","obs-spatial-fx-project"},{"version",1},{"plugin_version","3.8.0"},{"obs_version",str(obs_get_version_string())},{"created_utc",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},{"scene_name",str(obs_source_get_name(root))},{"root_uuid",str(obs_source_get_uuid(root))},{"sources",sources},{"requirements",requirements}};
 }
 ImportResult restoreScene(const QJsonObject&doc,bool nameMatch){
  ImportResult result;if(!validateDocument(doc,result.error))return result;

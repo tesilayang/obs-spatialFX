@@ -1,21 +1,6 @@
 #include "fx_stage.hpp"
-#include <cstdlib>
 #include <iostream>
+#include <cstdlib>
 using namespace spatial;
-static void check(bool value,const char*message){if(!value){std::cerr<<"FAIL "<<message<<'\n';std::exit(1);}std::cout<<"PASS "<<message<<'\n';}
-int main(){
- StageModel m;check(!stageWidescreen(m).enabled,"empty stage has no mask");
- Layer l;l.instanceId="one";l.fx.attached=true;l.fx.groups[12]=true;
- auto f=makeFx(*fxDefinition("FX13.1"));f.enabled=true;l.fx.effects.push_back(f);m.layers.push_back(l);
- auto s=stageWidescreen(m);check(s.enabled&&!s.transparent&&s.amount==1,"active wide stage defaults to black bars");
- check(std::abs(s.visibleFraction-16.0/9*9/21)<1e-9,"1920x1080 visible region is exactly21by9");
- m.layers[0].fx.effects[0].values[0]=1;s=stageWidescreen(m);check(s.transparent,"crop mode requests transparent outside");
- m.layers[0].visible=false;check(!stageWidescreen(m).enabled,"hidden layer cannot activate stage mask");m.layers[0].visible=true;
- m.layers.push_back(m.layers[0]);m.layers[1].fx.effects[0].values[0]=0;check(stageWidescreen(m).transparent,"first active timeline layer controls stage conflict");
- m.layers[0].fx.groups[12]=false;check(!stageWidescreen(m).transparent,"disabled parent yields next active stage configuration");
- m.width=3840;m.height=1080;check(stageWidescreen(m).visibleFraction==1,"already wider canvas needs no negative bars");
- m.layers.resize(1);m.layers[0].fx.groups[12]=true;m.layers[0].opacity=0;
- auto evaluated=evaluateSceneAt(m,0);evaluated.authoring[0].opacity=1;check(stageWidescreen(m,&evaluated).enabled,"evaluated opacity activates animated visible layer");
- evaluated.authoring[0].opacity=0;m.layers[0].opacity=1;check(!stageWidescreen(m,&evaluated).enabled,"evaluated opacity disables animated invisible layer");
- std::cout<<"stage mask policy passed\n";
-}
+void check(bool v,const char*n){if(!v){std::cerr<<"FAIL "<<n<<"\n";std::exit(1);}std::cout<<"PASS "<<n<<"\n";}
+int main(){StageModel m;check(!stageWidescreen(m).enabled,"default stage has no black bars");m.widescreenEnabled=true;m.widescreenProgress=0;check(stageWidescreen(m).visibleFraction==1,"zero progress leaves full canvas");m.widescreenProgress=1;auto full=stageWidescreen(m);check(full.enabled&&!full.transparent&&std::abs(full.visibleFraction-16./21)<1e-8,"full progress reaches21:9 opaque bars");m.widescreenProgress=.5;check(std::abs(stageWidescreen(m).visibleFraction-(1+16./21)*.5)<1e-8,"progress changes geometric bar height");auto&track=m.compositeAnimation["widescreenProgress"];track.enabled=true;track.put({0,0});track.put({toTime(2),1});m.timelinePreview=true;check(std::abs(stageWidescreen(m,nullptr,toTime(1)).visibleFraction-(1+16./21)*.5)<1e-8,"bar progress follows composite timeline");auto*d=modelData(m);auto back=readModel(d);obs_data_release(d);check(back.widescreenEnabled&&back.compositeAnimation.count("widescreenProgress"),"stage frame and animation roundtrip");}

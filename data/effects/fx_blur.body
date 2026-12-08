@@ -97,7 +97,7 @@ technique Aperture {pass {vertex_shader=BlurVS(v);pixel_shader=AperturePS(v);}}
 // Optical preparation is local to this layer; no scene-light dependency.
 uniform float2 input_size;
 uniform float2 output_size;
-uniform float border;
+uniform float2 border;
 uniform float4 crop_rect;
 uniform float3 target_color;
 uniform float color_tolerance;
@@ -125,6 +125,16 @@ float4 DilatePS(BlurVert v):TARGET{
  return float4(0,0,0,a);
 }
 technique Pad {pass {vertex_shader=BlurVS(v);pixel_shader=PadPS(v);}}
+// Mirror and scatter only the visible source highlights. A transparent guard
+// around the extracted field keeps the convolution continuous at crop edges.
+float4 LensSeedPS(BlurVert v):TARGET{
+ float2 uv=(v.uv*output_size-border)/input_size;
+ if(uv.x<crop_rect.x||uv.y<crop_rect.y||uv.x>crop_rect.z||uv.y>crop_rect.w)return float4(0,0,0,0);
+ float4 c=image.Sample(linear_sampler,uv);
+ float peak=max(max(c.r,c.g),c.b)/max(c.a,.00001);
+ return float4(c.rgb*max(peak-threshold,0)/max(peak,.00001),0);
+}
+technique LensSeed {pass {vertex_shader=BlurVS(v);pixel_shader=LensSeedPS(v);}}
 technique ExtractStar {pass {vertex_shader=BlurVS(v);pixel_shader=StarSeedPS(v);}}
 technique ShadowMask {pass {vertex_shader=BlurVS(v);pixel_shader=ShadowMaskPS(v);}}
 technique Dilate {pass {vertex_shader=BlurVS(v);pixel_shader=DilatePS(v);}}

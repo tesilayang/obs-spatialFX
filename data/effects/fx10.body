@@ -49,8 +49,10 @@ float4 fxApply(float2 uv)
         float bend = abs(p0.y);
         if (bend < 0.0001) return original;
         float horizontal = (q.x - 0.5) * 2.0;
-        float sinBend = sin(bend);
-        float argument = horizontal * sinBend;
+        // Keep the original framing up to 1.4. Beyond it use the same
+        // arc length on a tighter cylinder and show only its facing surface.
+        float projectedScale = bend <= 1.4 ? sin(bend) : bend * (0.98544973 / 1.4);
+        float argument = horizontal * projectedScale;
         if (abs(argument) >= 1.0) return float4(0.0, 0.0, 0.0, 0.0);
         float theta = asin(clamp(argument, -0.99999, 0.99999));
         float u = theta / (2.0 * bend) + 0.5;

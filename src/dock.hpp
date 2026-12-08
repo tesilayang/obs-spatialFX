@@ -51,6 +51,7 @@ private:
     std::array<QDoubleSpinBox*,2> rimFields{};
     void initV3(QFormLayout*,QFormLayout*,QFormLayout*);void syncTimeline();void scrub(int,double);
 
+    void initV380Lighting(QFormLayout*,QFormLayout*);void syncV380Lighting();
     void syncEvaluatedFields();
     int selectedLayer() const;
 };

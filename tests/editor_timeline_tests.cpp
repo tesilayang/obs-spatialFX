@@ -39,5 +39,41 @@ int main(int argc,char**argv){std::cout.setf(std::ios::unitbuf);check(obs_startu
  assemblyEditor.selectLayer(1);auto*face=field<QCheckBox>(assemblyEditor,"spatial.camera-facing371");auto*fp=field<QCheckBox>(assemblyEditor,"spatial.facing-pitch371");auto*fy=field<QCheckBox>(assemblyEditor,"spatial.facing-yaw371");auto*fr=field<QCheckBox>(assemblyEditor,"spatial.facing-roll371");
  check(!face->isChecked()&&fp->isChecked()&&fy->isChecked()&&!fr->isChecked(),"camera facing defaults off, pitch yaw on roll off");face->setChecked(true);check(assemblyModel.layers[1].assembly.facing.enabled,"native facing checkbox writes per-instance flag");check(objectParameter(assemblyModel,1,"rx")->label.find("额外")!=std::string::npos,"rotation labels change to offsets");fy->setChecked(false);assemblyEditor.undo();check(assemblyModel.layers[1].assembly.facing.yaw,"axis change undo restores mask");assemblyEditor.redo();check(!assemblyModel.layers[1].assembly.facing.yaw,"axis change redo restores mask");assemblyEditor.undo();assemblyEditor.undo();check(!assemblyModel.layers[1].assembly.facing.enabled,"master toggle undo restores disabled state");
  assemblyEditor.selectLayer(0);check(!face->isHidden(),"free floor can face camera");assemblyEditor.selectLayer(1);assemblyModel.layers[1].locked=true;assemblyEditor.refreshValues();check(!face->isEnabled(),"locked object protects facing controls");assemblyModel.layers[1].locked=false;
+ StageModel echoModel;echoModel.layers.push_back(l);
+ const auto echoId=addFxInstance(echoModel.layers[0].fx,"FX01.7");
+ const auto siblingId=addFxInstance(echoModel.layers[0].fx,"FX01.7");
+ const int echoHandle=*timelineFxHandle(echoModel,"actor",echoId);
+ const int siblingHandle=*timelineFxHandle(echoModel,"actor",siblingId);
+ auto&echoAnimation=objectAnimation(echoModel,echoHandle);
+ for(const char*key:{"mode","stop.a.position","stop.a.r","stop.a.alpha","strength"}){
+  auto&c=echoAnimation[key];c.enabled=true;c.put({0,.5});
+ }
+ CameraEditor echoEditor(&echoModel);echoEditor.selectTimelineObject(echoHandle);
+ auto*picker=field<QComboBox>(echoEditor,"spatial.editor-object");
+ check(!echoEditor.findChild<QWidget*>("spatial.param32.mode")&&!echoEditor.findChild<QWidget*>("spatial.param32.blend_mode")&&
+       !echoEditor.findChild<QWidget*>("spatial.param32.stop.a.position")&&!echoEditor.findChild<QWidget*>("spatial.param32.stop.a.alpha")&&
+       !echoEditor.findChild<QWidget*>("spatial.param32.color.r"),"echo inspector hides mode, color and gradient setup");
+ check(echoEditor.findChild<QWidget*>("spatial.param32.spacing")&&echoEditor.findChild<QWidget*>("spatial.param32.fade"),"echo spacing and fade remain editable");
+ const auto echoRow=picker->findData(echoHandle);
+ QPointF startKey(180,32+echoRow*27+13);
+ QMouseEvent keyPress(QEvent::MouseButtonPress,startKey,startKey,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+ QApplication::sendEvent(echoEditor.timeline,&keyPress);
+ check(echoEditor.timeline->selection.size()==1&&echoEditor.timeline->selection.front().parameter=="strength","collapsed echo selects only visible tracks at a shared key time");
+ QMouseEvent keyRelease(QEvent::MouseButtonRelease,startKey,startKey,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+ QApplication::sendEvent(echoEditor.timeline,&keyRelease);
+ QKeyEvent deleteKey(QEvent::KeyPress,Qt::Key_Delete,Qt::NoModifier);
+ QApplication::sendEvent(echoEditor.timeline,&deleteKey);
+ check(!objectAnimation(echoModel,echoHandle).at("strength").contains(0)&&objectAnimation(echoModel,echoHandle).at("mode").contains(0)
+       &&objectAnimation(echoModel,echoHandle).at("stop.a.r").contains(0),"Delete on the echo summary protects hidden keys");
+ echoEditor.undo();echoEditor.selectTimelineObject(echoHandle);echoEditor.record();
+ check(!objectAnimation(echoModel,echoHandle).count("blend_mode")&&objectAnimation(echoModel,echoHandle).at("spacing").contains(0),"whole-effect recording creates only visible tracks");
+ StageModel uncheckedEcho=echoModel;timelineFx(uncheckedEcho,echoHandle)->enabled=false;
+ echoEditor.changed=[&]{echoEditor.refreshValues();};
+ echoEditor.timeline->selection={{echoHandle,"strength",0}};echoEditor.applyDocument(uncheckedEcho);
+ check(picker->findData(echoHandle)<0&&picker->findData(siblingHandle)>=0&&echoEditor.active!=echoHandle&&echoEditor.timeline->selection.empty(),"unchecking a selected animated effect drops exactly its row and stale selection");
+ echoEditor.selectTimelineObject(echoHandle);
+ check(echoEditor.active!=echoHandle,"shortcuts cannot select a hidden effect");
+ echoEditor.undo();echoEditor.selectTimelineObject(echoHandle);
+ check(picker->currentData()==echoHandle&&objectAnimation(echoModel,echoHandle).at("strength").contains(0),"undo restores the selected effect's keys and identity");
  std::cout<<"PASS: editor objects, parameter controls, animation and right click operations\n";
 }

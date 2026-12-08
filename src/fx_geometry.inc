@@ -17,13 +17,13 @@ inline double fxCNoise(double time,double seed)
 }
 inline const FxInstance *fxCGeometryFx(const Layer &layer,const char *id)
 {
-    if(!layer.fx.attached||!layer.fx.groups[10])return nullptr;
-    const auto *effect=findFx(layer.fx,id);
-    return effect&&effect->enabled&&effect->strength>0?effect:nullptr;
+    const auto*def=fxDefinition(id);return def?activeFx(layer.fx,*def):nullptr;
 }
-inline void applyFxGeometry(Layer &layer,double seconds,const Camera &)
+inline void applyFxGeometrySingle(Layer &layer,double seconds,const Camera &)
 {
     if(!std::isfinite(seconds))return;
+    if(const auto*d=fxDefinition("FX15.1"))if(const auto*f=activeFx(layer.fx,*d)){const double p=std::clamp(f->values[1],0.,1.);const int mode=int(f->values[0]);const double offset=(1-p)*f->values[2]*f->strength;if(mode==0)layer.plane.position.x-=offset;if(mode==1)layer.plane.position.x+=offset;if(mode==2)layer.plane.position.y-=offset;if(mode==3)layer.plane.position.y+=offset;if(mode==4){const double scale=1-f->strength*(1-p);layer.plane.scaleX*=scale;layer.plane.scaleY*=scale;}layer.opacity*=p;}
+
     if(const auto *effect=fxCGeometryFx(layer,"FX11.2")){
         const auto &v=effect->values;
         const double blend=fxCClamp(effect->strength,0.0,1.0);
@@ -56,6 +56,11 @@ inline void applyFxGeometry(Layer &layer,double seconds,const Camera &)
         const double target=v[2]+(1.0-v[2])*light;
         layer.opacity*=1.0-fxCClamp(effect->strength,0.0,1.0)*(1.0-target);
     }
+}
+inline void applyFxGeometry(Layer&layer,double seconds,const Camera&camera){
+ for(const auto&definition:fxCatalog())if(definition.geometry)for(const auto&effect:layer.fx.effects)if(effect.id==definition.id&&fxEnabled(layer.fx,effect)){
+  Layer item;item.plane=layer.plane;item.opacity=layer.opacity;item.fx.attached=true;item.fx.groups.fill(true);item.fx.effects.push_back(effect);applyFxGeometrySingle(item,seconds,camera);layer.plane=item.plane;layer.opacity=item.opacity;
+ }
 }
 inline void applyFxGeometry(Layer &layer,double seconds)
 {

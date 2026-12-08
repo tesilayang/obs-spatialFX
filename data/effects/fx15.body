@@ -1,0 +1,6 @@
+float4 fxApply(float2 uv){
+ float2 q=uv-float2(p1.x,p1.y);float a=radians(p1.z);q=float2(q.x*cos(a)+q.y*sin(a),-q.x*sin(a)+q.y*cos(a))+.5;
+ float progress=p2.z>.5?1-p0.y:p0.y;
+ float coverage=sharedRevealCoverage(q,canvas_size,int(p0.x+1.5),progress,p0.w,max(.0001,p1.w),max(p2.xy,float2(1,1)));
+ if(p0.z>.5)coverage=1-coverage;float4 c=src(uv);c.a*=coverage;return c;
+}

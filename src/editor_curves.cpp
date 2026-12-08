@@ -18,10 +18,10 @@ void CameraEditor::keySelection(){
  if(syncing)return;syncing=true;const auto&animation=objectAnimation(*model,active);
  if(!activeParameter.empty()&&validParameter(active,activeParameter))curveParameter=activeParameter;
  else if(curveParameter.empty()||!validParameter(active,curveParameter)||animation.find(curveParameter)==animation.end()||animation.at(curveParameter).keys().empty()){
-  curveParameter="x";size_t count=0;for(const auto&p:objectParameters(*model,active)){auto it=animation.find(p.id);if(validParameter(active,p.id)&&it!=animation.end()&&it->second.keys().size()>count){curveParameter=p.id;count=it->second.keys().size();}}
-  if(!validParameter(active,curveParameter)){auto available=objectParameters(*model,active);curveParameter=available.empty()?"":available.front().id;}
+  curveParameter="x";size_t count=0;for(const auto&p:timelineParameters(*model,active)){auto it=animation.find(p.id);if(validParameter(active,p.id)&&it!=animation.end()&&it->second.keys().size()>count){curveParameter=p.id;count=it->second.keys().size();}}
+  if(!validParameter(active,curveParameter)){auto available=timelineParameters(*model,active);curveParameter=available.empty()?"":available.front().id;}
  }
- {QSignalBlocker blocked(curveChoice);curveChoice->clear();for(const auto&p:objectParameters(*model,active))if(validParameter(active,p.id)){
+ {QSignalBlocker blocked(curveChoice);curveChoice->clear();for(const auto&p:timelineParameters(*model,active))if(validParameter(active,p.id)){
   auto it=animation.find(p.id);bool has=it!=animation.end()&&!it->second.keys().empty();curveChoice->addItem(u(p.label.c_str())+(has?u(" ◆"):QString()),QString::fromStdString(p.id));
  }curveChoice->setCurrentIndex(curveChoice->findData(QString::fromStdString(curveParameter)));}
  auto it=animation.find(curveParameter);const Curve empty;const auto&c=it==animation.end()?empty:it->second;TimeUs desired=toTime(model->timelinePosition);
@@ -61,7 +61,7 @@ void CameraEditor::changeSegment(){
 }
 void CameraEditor::navigateCurrent(bool next){
  const auto&a=objectAnimation(*model,active);TimeUs now=toTime(model->timelinePosition),target=next?INT64_MAX:-1;
- for(const auto&pair:a){if(!activeParameter.empty()&&pair.first!=activeParameter)continue;const auto&keys=pair.second.keys();
+ for(const auto&pair:a){if((!activeParameter.empty()&&pair.first!=activeParameter)||!timelineParameterVisible(*model,active,pair.first))continue;const auto&keys=pair.second.keys();
   if(next){auto it=std::upper_bound(keys.begin(),keys.end(),now,[](TimeUs t,const AnimKey&k){return t<k.time;});if(it!=keys.end())target=std::min(target,it->time);}
   else{auto it=std::lower_bound(keys.begin(),keys.end(),now,[](const AnimKey&k,TimeUs t){return k.time<t;});if(it!=keys.begin())target=std::max(target,(it-1)->time);}
  }

@@ -2,11 +2,11 @@
 #include "model.hpp"
 #include <optional>
 namespace spatial {
-enum class TimelineKind {Camera,Composite,Layer,Geometry,Light,Fx};
+enum class TimelineKind {Camera,Composite,Layer,Geometry,Light,Generator,Fx};
 struct TimelineRef {TimelineKind kind=TimelineKind::Camera;std::string id,owner;};
 struct TimelineObject {int handle;TimelineRef ref;std::string label;bool enabled=true;};
 struct TimelineParameter {std::string id,label;double minimum,maximum,sliderMin,sliderMax;bool discrete=false,integer=false;};
-inline constexpr int lightHandleBase=-1000000,fxHandleBase=-2000000;
+inline constexpr int lightHandleBase=-1000000,generatorHandleBase=-1500000,fxHandleBase=-2000000;
 inline constexpr int invalidTimelineObject=INT32_MIN;
 inline int remapTimelineLayer(int handle,int from,int to){
  const bool fx=handle<=fxHandleBase&&handle!=invalidTimelineObject;
@@ -16,15 +16,22 @@ inline int remapTimelineLayer(int handle,int from,int to){
  return fx?fxHandleBase-mapped*256-int((int64_t(fxHandleBase)-handle)%256):mapped;
 }
 inline bool geometryObject(int h){return h<=-3&&h>lightHandleBase;}
-inline bool lightObject(int h){return h<=lightHandleBase&&h>fxHandleBase;}
+inline bool lightObject(int h){return h<=lightHandleBase&&h>generatorHandleBase;}
+inline bool generatorObject(int h){return h<=generatorHandleBase&&h>fxHandleBase;}
 inline bool fxObject(int h){return h<=fxHandleBase;}
-std::vector<TimelineObject> timelineObjects(const StageModel&);
+enum class TimelineScope { Visible, RetainedAnimations };
+std::vector<TimelineObject> timelineObjects(const StageModel&,TimelineScope scope=TimelineScope::Visible);
 std::vector<TimelineParameter> objectParameters(const StageModel&,int);
+std::vector<TimelineParameter> timelineParameters(const StageModel&,int);
+bool timelineParameterVisible(const StageModel&,int,const std::string&);
 std::optional<TimelineParameter> objectParameter(const StageModel&,int,const std::string&);
 std::optional<int> resolveTimelineObject(const StageModel&,const TimelineRef&);
 bool validObject(const StageModel&,int);
 Light* timelineLight(StageModel&,int);
 FxInstance* timelineFx(StageModel&,int);
+Generator* timelineGenerator(StageModel&,int);
+const Generator* timelineGenerator(const StageModel&,int);
+std::optional<int> timelineFxHandle(const StageModel&,const std::string&owner,const std::string&instance);
 const Light* timelineLight(const StageModel&,int);
 const FxInstance* timelineFx(const StageModel&,int);
 void setObjectLocked(StageModel&,int,bool);
@@ -36,5 +43,10 @@ bool writeAnimatedValue(StageModel&,int,const std::string&,double,std::string&);
 struct AnimationPaste {Animation tracks;std::vector<std::string> skipped;bool conflict=false;TimeUs first=0,last=0;};
 AnimationPaste prepareAnimationPaste(const StageModel&,int,const Animation&,TimeUs);
 bool pasteObjectAnimation(StageModel&,int,const AnimationPaste&);
+struct TimelineLayerCopy {Layer layer;std::vector<Generator> generators;};
+TimelineLayerCopy copyTimelineLayer(const StageModel&,const Layer&);
+bool duplicateTimelineLayer(StageModel&,const TimelineLayerCopy&,std::string&);
 bool duplicateTimelineLayer(StageModel&,const Layer&,std::string&);
+void removeLayerGenerators(StageModel&,const std::string& ownerId);
+bool hasLockedLayerGenerators(const StageModel&,const std::string& ownerId);
 }

@@ -1,3 +1,14 @@
+uniform float echo_mode;
+uniform texture2d echo_owner_image;
+uniform float3 echo_owner_center;
+uniform float3 echo_owner_right;
+uniform float3 echo_owner_down;
+uniform float3 echo_owner_normal;
+uniform float4 echo_owner_uv;
+// 0 = owner still to draw, 1 = some BSP fragments drawn, 2 = fully drawn.
+uniform float echo_owner_draw_order;
+uniform float4 echo_tint;
+uniform float echo_soften;
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform texture2d shadow_map;
@@ -25,6 +36,21 @@ uniform float light_range;
 uniform float light_falloff;
 uniform float soft_radius;
 uniform float light_extent;
+uniform float light_type;
+uniform float3 spot_right;
+uniform float3 spot_down;
+uniform float3 spot_forward;
+uniform float4 spot_cone;
+uniform float4 beam_params;
+uniform float3 beam_color;
+uniform texture2d normal_image;
+uniform float normal_enabled;
+uniform float2 normal_texel;
+uniform float4 material_crop;
+uniform float4 material_generate;
+uniform float4 material_dimensions;
+uniform float4 material_shading;
+uniform float3 camera_position;
 uniform float3 plane_center;
 uniform float3 plane_right;
 uniform float3 plane_down;
@@ -74,10 +100,18 @@ float casterAlpha(float3 world,float2 offset) {
     if(uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0)return 0.0;
     return caster_image.Sample(linear_sampler,caster_crop.xy+uv*caster_crop.zw).a*caster_opacity;
 }
-float directAmount(float3 world,float2 offset) {
+float spotAmount(float3 world) {
+    if(light_type<1.5)return 1.0;
+    float3 q=world-light_position;float z=dot(q,spot_forward);
+    if(z<=.00001)return 0.0;
+    float rho=length(float2(dot(q,spot_right)/max(z*spot_cone.x,.00001),dot(q,spot_down)/max(z*spot_cone.y,.00001)));
+    if(spot_cone.z<=.00001)return rho<1.0?1.0:0.0;
+    return 1.0-smoothstep(1.0-spot_cone.z,1.0,rho);
+}
+float directAmount(float3 world,float2 offset,float3 normal) {
     float3 ray=light_position+float3(offset*light_extent,0)-world;
     float distance=max(length(ray),.001);
-    return pow(saturate(1.0-distance/max(light_range,1.0)),light_falloff)*max(dot(normalize(plane_normal),ray/distance),0.0);
+    return pow(saturate(1.0-distance/max(light_range,1.0)),light_falloff)*max(dot(normal,ray/distance),0.0)*spotAmount(world);
 }
 float2 cubeUV(float3 d){
  float3 a=abs(d);float face=0;float2 uv;float z;
@@ -119,7 +153,58 @@ float4 rimSurface(float2 uv){
     if(uv.x<rim_crop.x||uv.y<rim_crop.y||uv.x>rim_crop.x+rim_crop.z||uv.y>rim_crop.y+rim_crop.w)return float4(0,0,0,0);
     return rim_image.Sample(linear_sampler,uv);
 }
+float3 normalLinear(float3 c){return float3(c.r<=.04045?c.r/12.92:pow((c.r+.055)/1.055,2.4),c.g<=.04045?c.g/12.92:pow((c.g+.055)/1.055,2.4),c.b<=.04045?c.b/12.92:pow((c.b+.055)/1.055,2.4));}
+float2 materialHeight(float2 uv,float fallback){
+    float4 h=image.Sample(linear_sampler,clamp(uv,material_crop.xy,material_crop.xy+material_crop.zw));
+    return float2(h.r,h.b>.00001?h.g/h.b:fallback);
+}
 float4 PSDefault(VertData v) : TARGET {
+    if(pass_mode==10)return image.Sample(linear_sampler,uv_rect.xy+v.uv*uv_rect.zw)*opacity;
+    if(pass_mode==11||pass_mode==12){
+      float2 uv=uv_rect.xy+v.uv*uv_rect.zw;float4 c=image.Sample(linear_sampler,uv);if(echo_soften>.001){float2 step=texel_size*echo_soften*3;c=c*.4+(image.Sample(linear_sampler,uv+float2(step.x,0))+image.Sample(linear_sampler,uv-float2(step.x,0))+image.Sample(linear_sampler,uv+float2(0,step.y))+image.Sample(linear_sampler,uv-float2(0,step.y)))*.15;}
+      float3 rgb=c.a>.00001?c.rgb/c.a:float3(0,0,0);rgb=lerp(rgb,echo_tint.rgb,echo_tint.a);float4 echo=float4(rgb*c.a,c.a)*opacity;
+      float4 owner=float4(0,0,0,0);float3 local=plane_right*(v.uv.x-.5)+plane_down*(v.uv.y-.5);
+      float3 ray=(plane_center-camera_position)+local;
+      float3 toOwner=(echo_owner_center-plane_center)-local;
+      float denominator=dot(echo_owner_normal,ray);
+      if(echo_owner_draw_order>.5&&abs(denominator)>.00001){
+        // Compute the small world-space separation before projecting the ray.
+        // An epsilon on a ray parameter near one loses small Z motions at long view distances.
+        float delta=dot(echo_owner_normal,toOwner)/denominator;
+        if(echo_owner_draw_order>1.5||delta>0){
+          float3 hit=ray*delta-toOwner;
+          float2 ownerUV=float2(dot(hit,echo_owner_right)/max(dot(echo_owner_right,echo_owner_right),.00001),dot(hit,echo_owner_down)/max(dot(echo_owner_down,echo_owner_down),.00001))+.5;
+          if(delta>-1&&all(ownerUV>=0)&&all(ownerUV<=1))owner=echo_owner_image.Sample(linear_sampler,echo_owner_uv.xy+ownerUV*echo_owner_uv.zw);
+        }
+      }
+      float transmittance=echoBetweenT(v.uv);if(pass_mode==12)return echoScreenSubtractionGPU(echo,owner,transmittance);return echoPrioritySourceGPU(echo,owner,transmittance,echo_mode);
+    }
+    if(pass_mode==7){
+        // Raw source only; weighted luminance remains stable at transparent edges.
+        float4 tex=image.Sample(linear_sampler,clamp(v.uv,material_crop.xy,material_crop.xy+material_crop.zw));
+        float lum=dot(normalLinear(saturate(tex.rgb/max(tex.a,.00001))),float3(.2126,.7152,.0722));
+        return float4(tex.a,lum*tex.a,tex.a,1);
+    }
+    if(pass_mode==20||pass_mode==21){
+        // Dense separable smoothing avoids comb-shaped derivatives from sparse wide kernels.
+        float contour=0,lum=0,alphaWeights=0,weights=0;float2 axis=pass_mode==20?float2(1,0):float2(0,1);
+        for(int i=-16;i<=16;i++){
+            float q=float(i)/8.0,weight=exp(-q*q*.4);
+            float2 broad=clamp(v.uv+axis*q*(.02+material_generate.z*.0075),material_crop.xy,material_crop.xy+material_crop.zw);
+            float2 fine=clamp(v.uv+axis*q*(.0015+material_generate.z*.0015),material_crop.xy,material_crop.xy+material_crop.zw);
+            float4 a=image.Sample(linear_sampler,broad),b=image.Sample(linear_sampler,fine);
+            contour+=a.r*weight;lum+=b.g*weight;alphaWeights+=b.b*weight;weights+=weight;
+        }
+        return float4(contour,lum,alphaWeights,weights)/max(weights,.00001);
+    }
+    if(pass_mode==8){
+        float4 sample=image.Sample(linear_sampler,v.uv);float center=sample.g/max(sample.b,.00001);
+        float2 dx=materialHeight(v.uv+float2(normal_texel.x,0),center)-materialHeight(v.uv-float2(normal_texel.x,0),center);
+        float2 dy=materialHeight(v.uv+float2(0,normal_texel.y),center)-materialHeight(v.uv-float2(0,normal_texel.y),center);
+        float hx=dot(dx,material_generate.xy)*material_generate.w*material_dimensions.z/max(2.0*normal_texel.x*material_dimensions.x,.00001);
+        float hy=dot(dy,material_generate.xy)*material_generate.w*material_dimensions.z/max(2.0*normal_texel.y*material_dimensions.y,.00001);
+        return float4(normalize(float3(-hx,-hy,1))*.5+.5,caster_image.Sample(linear_sampler,v.uv).a);
+    }
     if(pass_mode==5){
         // Copy the center of a padded, continuously blurred receiver mask.
         float2 uv=(v.uv-.5)*uv_rect.zw+.5;
@@ -141,6 +226,15 @@ float4 PSDefault(VertData v) : TARGET {
         alpha*=.95;return float4(light_color*min(light_intensity,2.0)*alpha,alpha);
     }
     float3 world=plane_center+(v.uv.x-.5)*plane_right+(v.uv.y-.5)*plane_down;
+    if(pass_mode==9){
+        float3 delta=world-light_position;float distance=length(delta);float axial=dot(delta,spot_forward);float t=axial/max(beam_params.z,1.0);
+        if(t<=0.0||t>=1.0)discard;
+        float cone=spotAmount(world);float a=cone*beam_params.x*beam_params.w*(1.0-smoothstep(.75,1.0,t))*smoothstep(0.0,.03,t);
+        float rho=length(float2(dot(delta,spot_right)/max(axial*spot_cone.x,.00001),dot(delta,spot_down)/max(axial*spot_cone.y,.00001)));
+        a*=pow(saturate(1.0-rho*rho),lerp(.1,2.5,beam_params.y));
+        if(shadow_opacity>0.0){float2 block=shadow_map.Sample(point_sampler,cubeUV(delta)).rg;float blocked=step(block.x*max(light_range,1.0)+shadow_bias,distance)*step(.5,floor(block.y))*saturate(frac(block.y)*2.0);a*=1.0-blocked;}
+        a=saturate(a*min(light_intensity,4.0));if(a<=.00001)discard;return float4(beam_color*a,a);
+    }
     if(pass_mode==6){float a=image.Sample(linear_sampler,uv_rect.xy+v.uv*uv_rect.zw).a*opacity;if(a<=.001)discard;float d=length(world-light_position)/max(light_range,1.0);return float4(min(d,.999999),caster_id+a*.5,0,1);}
     if(pass_mode==1) {
         return float4(0,0,0,saturate(casterAlpha(world,float2(0,0))));
@@ -172,13 +266,19 @@ float4 PSDefault(VertData v) : TARGET {
     float2 toward=float2(dot(ray,normalize(plane_right)),dot(ray,normalize(plane_down)));
     float direction=saturate(dot(gradient/max(length(gradient),.0001),toward/max(length(toward),.001)));
     float rim=band*lerp(direction*direction,direction,rim_softness)*rim_strength;
-    float amount=directAmount(world,float2(0,0));
-    if(light_extent>.01)amount=(amount+directAmount(world,float2(-.8,-.8))+directAmount(world,float2(.8,-.8))+directAmount(world,float2(-.8,.8))+directAmount(world,float2(.8,.8)))/5.0;
+    float3 normal=normalize(plane_normal);float2 normalUV=(uv-rim_rect.xy)/rim_rect.zw;
+    float originalAlpha=surface.a;
+    if(normal_enabled>.5){float4 sample=normal_image.Sample(linear_sampler,normalUV);originalAlpha=sample.a;if(originalAlpha>.00001){float3 n=sample.xyz*2.0-1.0;normal=normalize(normalize(plane_right)*n.x+normalize(plane_down)*n.y+normal*n.z);}}
+    float amount=directAmount(world,float2(0,0),normal);
+    if(light_type>.5&&light_type<1.5&&light_extent>.01)amount=(amount+directAmount(world,float2(-.8,-.8),normal)+directAmount(world,float2(.8,-.8),normal)+directAmount(world,float2(-.8,.8),normal)+directAmount(world,float2(.8,.8),normal))/5.0;
+    float specular=0;
+    if(normal_enabled>.5&&originalAlpha>.00001){float3 halfVector=normalize(ray/distance+normalize(camera_position-world));float roughness=max(material_shading.x,.02);specular=pow(saturate(dot(normal,halfVector)),max(2.0,2.0/(roughness*roughness)-2.0))*material_shading.y*attenuation*spotAmount(world)*step(.0001,dot(normal,ray/distance));}
     // Occlusion affects this emitter's neutral fill as well as its direct/rim light.
     // Other emitters contribute independently in their own additive pass.
     float3 surfaceRGB=surface.rgb/max(surface.a,.00001);
-    float3 lit=(rgb*amount+sqrt(max(surfaceRGB,.02))*rim*attenuation)*light_color*light_intensity*visibility;
-    float3 fill=rgb*ambient*visibility;
+    float cone=spotAmount(world);
+    float3 lit=(rgb*amount+float3(specular,specular,specular)*originalAlpha+sqrt(max(surfaceRGB,.02))*rim*attenuation*cone)*light_color*light_intensity*visibility;
+    float3 fill=rgb*ambient*visibility*cone;
     // Keep fill/direct grading separate: colorFX clamps negative oversaturated channels.
     return float4((colorFX(fill,v.uv)+colorFX(lit,v.uv))*alpha,0.0);
 }

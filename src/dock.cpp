@@ -26,6 +26,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSlider>
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -42,9 +43,9 @@ QDoubleSpinBox *SpatialDock::number(QFormLayout *form,const char *label,const ch
     const std::string id(name);if(id=="spatial.layer-x"||id=="spatial.layer-y"||id=="spatial.layer-z")row->setSliderRange(-2000,2000);if(id=="spatial.layer-rx"||id=="spatial.layer-ry"||id=="spatial.layer-rz")row->setSliderRange(-360,360);
     form->addRow(text(label),row);return f;}
 SpatialDock::SpatialDock(QWidget *parent):QWidget(parent){
-    setObjectName("spatial.dock");setMinimumWidth(440);
+    setObjectName("spatial.dock");setMinimumWidth(300);
     auto*column=new QVBoxLayout(this);column->setContentsMargins(12,10,12,10);column->setSpacing(8);
-    auto*title=new QLabel("SPATIAL FX  <span style='color:#8c9aad;font-size:10px'>3.7.1 · OBS NATIVE</span>");title->setObjectName("spatial.version");title->setStyleSheet("font-weight:700;font-size:16px;letter-spacing:2px;");column->addWidget(title);
+    auto*title=new QLabel("SPATIAL FX  <span style='color:#8c9aad;font-size:10px'>3.8.0 · OBS NATIVE</span>");title->setObjectName("spatial.version");title->setStyleSheet("font-weight:700;font-size:16px;letter-spacing:2px;");column->addWidget(title);
     sceneLabel=new QLabel;sceneLabel->setObjectName("spatial.scene");sceneLabel->setWordWrap(true);column->addWidget(sceneLabel);
     auto*stageRow=new QHBoxLayout;stageChoice=new QComboBox;stageChoice->setObjectName("spatial.stage-choice");stageRow->addWidget(stageChoice,1);
     auto*create=button(stageRow,"新建舞台","spatial.create-stage");column->addLayout(stageRow);
@@ -72,9 +73,27 @@ SpatialDock::SpatialDock(QWidget *parent):QWidget(parent){
     connect(shadowColor,&QPushButton::clicked,this,[this]{pickLightColor(true);});
     // Legacy v1 receiver-Z data remains readable; v2 receives on actual selectable materials.
     lightFields[7]->parentWidget()->hide();if(auto*label=lightForm->labelForField(lightFields[7]->parentWidget()))label->hide();
-    initV2(layerForm,editor->layerPropertiesForm,lightForm);initV3(layerForm,nullptr,lightForm);
-    fxPanel=new FxPanel(&model);auto*fxScroll=new QScrollArea;fxScroll->setObjectName("spatial.fx-scroll34");fxScroll->setWidgetResizable(true);fxScroll->setFrameShape(QFrame::NoFrame);fxScroll->setWidget(fxPanel);tabs->addTab(fxScroll,text("FX 特效"));fxPanel->changed=[this]{commit();};
-    fxPanel->editParameter=[this](const std::string&owner,const std::string&effect,const std::string&key,double v){for(size_t i=0;i<model.layers.size();++i)if(model.layers[i].instanceId==owner)for(size_t j=0;j<fxCatalog().size();++j)if(fxCatalog()[j].id==effect)return editor->editExternal(fxHandleBase-int(i*256+j),key,v);return false;};
+    initV2(layerForm,editor->layerPropertiesForm,lightForm);initV3(layerForm,nullptr,lightForm);initV380Lighting(editor->layerPropertiesForm,lightForm);
+    auto*lightPage=lightForm->parentWidget();
+    lightForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    for(auto*form:lightPage->findChildren<QFormLayout*>())
+        form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    for(auto*combo:lightPage->findChildren<QComboBox*>()){
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(4);
+        combo->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+    }
+    for(auto*slider:lightPage->findChildren<QSlider*>())slider->setMinimumWidth(28);
+    for(auto*field:lightPage->findChildren<QDoubleSpinBox*>())field->setMinimumWidth(66);
+    if(auto*row=lightPage->findChild<QHBoxLayout*>("spatial.add-light-row380"))
+        for(int i=0;i<row->count();++i)row->itemAt(i)->widget()->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    stageChoice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    stageChoice->setMinimumContentsLength(4);
+    fxPanel=new FxPanel(&model);tabs->addTab(fxPanel,text("FX 特效"));fxPanel->changed=[this]{commit();};
+    fxPanel->editParameter=[this](const std::string&owner,const std::string&effect,const std::string&key,double v){if(auto handle=timelineFxHandle(model,owner,effect))return editor->editExternal(*handle,key,v);return false;};
+    fxPanel->editStageParameter=[this](const std::string&key,double value){return editor->editExternal(-2,key,value);};
+    fxPanel->editGeneratorParameter=[this](const std::string&id,const std::string&key,double value){if(auto handle=resolveTimelineObject(model,{TimelineKind::Generator,id,{}}))return editor->editExternal(*handle,key,value);return false;};
+    fxPanel->selectAnimation=[this](const TimelineRef&ref){if(auto handle=resolveTimelineObject(model,ref)){tabs->setCurrentIndex(0);editor->selectTimelineObject(*handle);}};
     const auto fxPreviewTarget=std::make_shared<QString>();
     fxPanel->previewDocument=[this,fxPreviewTarget](const StageModel&preview){if(stageUuid.isEmpty())return;if(fxPreviewTarget->isEmpty())*fxPreviewTarget=stageUuid;auto*s=obs_get_source_by_uuid(fxPreviewTarget->toUtf8().constData());if(s){auto*d=modelData(preview);stagePreviewSettings(s,d);obs_data_release(d);obs_source_release(s);}};
     fxPanel->cancelPreview=[fxPreviewTarget](const StageModel&baseline){if(fxPreviewTarget->isEmpty())return;auto*s=obs_get_source_by_uuid(fxPreviewTarget->toUtf8().constData());if(s){auto*d=modelData(baseline);stagePreviewSettings(s,d);obs_data_release(d);obs_source_release(s);}fxPreviewTarget->clear();};
@@ -137,7 +156,7 @@ void SpatialDock::loadStage(){
     if(editor&&editorStageUuid!=stageUuid){editor->resetDocument();editorStageUuid=stageUuid;}
     auto*source=stageUuid.isEmpty()?nullptr:obs_get_source_by_uuid(stageUuid.toUtf8().constData());
     if(source){auto*settingsData=stageGetSettings(source);
-        model=readModel(settingsData);obs_data_release(settingsData);obs_source_release(source);}else model={};for(auto&layer:model.layers)if(!layer.hasDefault){layer.defaultPlane=layer.plane;layer.defaultOpacity=layer.opacity;layer.hasDefault=true;}syncControls();if(!model.documentError.empty())message(QString::fromUtf8(model.documentError.c_str()),true);
+        model=readModel(settingsData);obs_data_release(settingsData);obs_source_release(source);}else model={};for(auto&layer:model.layers)if(!layer.hasDefault){layer.defaultPlane=layer.plane;layer.defaultOpacity=layer.opacity;layer.hasDefault=true;}syncControls();if(!model.documentError.empty())message(QString::fromUtf8(model.documentError.c_str()),true);else if(!model.migrationNotice.empty())message(QString::fromStdString(model.migrationNotice),true);
 }
 void SpatialDock::syncControls(){
     if(presetPanel){presetPanel->setDocument(stageUuid);presetPanel->refresh();}
@@ -164,3 +183,5 @@ void SpatialDock::updateStats(){auto*source=stageUuid.isEmpty()?nullptr:obs_get_
 
 
 
+
+#include "dock_v380_lighting.inc"

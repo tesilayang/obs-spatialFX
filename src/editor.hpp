@@ -57,11 +57,12 @@ public:
  void applyDocument(const spatial::StageModel&);void selectGeometry(int);
  void removeSelectedObject(){deleteTimelineObject();}
  bool editExternal(int,const std::string&,double);void refreshClock();
+ void selectTimelineObject(int handle){selectObject(handle);}
 private:
  struct HistoryEntry {spatial::StageModel model;bool fullDocument=false;};
  spatial::StageModel *model;std::vector<HistoryEntry> undoStates,redoStates;std::vector<KeyRef> clipboard;std::vector<spatial::AnimKey> copied;
  QFormLayout*parametersForm=nullptr,*orbitFieldsForm=nullptr;QString fieldsSignature;
- spatial::Animation timelineClipboard;std::optional<spatial::Layer> layerClipboard;
+ spatial::Animation timelineClipboard;std::optional<spatial::TimelineLayerCopy> layerClipboard;
  QString identity,bindingSignature,geometrySignature;uint64_t editRevision=0,bakeGeneration=0;std::atomic_bool cancelBake{false};std::thread bakeThread;bool syncing=false;QElapsedTimer coalesce;std::string lastEdit;
  struct Field {QWidget*row;QCheckBox*animated;QDoubleSpinBox*value;QPushButton*diamond;};std::map<std::string,Field> fields;
  QComboBox*objectChoice=nullptr,*interpolation=nullptr,*rotationMode=nullptr,*mediaChoice=nullptr,*beatRatio=nullptr,*curveChoice=nullptr;

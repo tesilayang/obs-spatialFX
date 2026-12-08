@@ -1,4 +1,5 @@
 #include "fx_renderer.hpp"
+#include "reveal_kernel.hpp"
 #include "fx_shader.hpp"
 #include "fx_lighting.hpp"
 #include "fx_blur.hpp"
@@ -17,7 +18,9 @@
 #include <filesystem>
 namespace spatial {
 namespace {
-std::string file(const std::string&name){char*path=obs_module_file(name.c_str());std::ifstream in(path?std::filesystem::u8path(path):std::filesystem::path(),std::ios::binary);std::ostringstream s;s<<in.rdbuf();bfree(path);return s.str();}
+std::map<std::string,std::string>shaderText;
+std::string readShader(const std::string&name){char*path=obs_module_file(name.c_str());std::ifstream in(path?std::filesystem::u8path(path):std::filesystem::path(),std::ios::binary);std::ostringstream s;s<<in.rdbuf();bfree(path);return s.str();}
+std::string file(const std::string&name){const auto i=shaderText.find(name);return i==shaderText.end()?std::string():i->second;}
 void scalar(gs_effect_t*e,const char*n,double v){if(auto*p=gs_effect_get_param_by_name(e,n))gs_effect_set_float(p,float(v));}
 void two(gs_effect_t*e,const char*n,double a,double b){if(auto*p=gs_effect_get_param_by_name(e,n)){vec2 v;vec2_set(&v,float(a),float(b));gs_effect_set_vec2(p,&v);}}
 void three(gs_effect_t*e,const char*n,Vec3 a){if(auto*p=gs_effect_get_param_by_name(e,n)){vec3 v;vec3_set(&v,float(a.x),float(a.y),float(a.z));gs_effect_set_vec3(p,&v);}}
@@ -37,10 +40,13 @@ struct History {
   if(frame!=current){if(pending&&advance){std::swap(previous,next);valid=true;time=nextTime;pending=false;}frame=current;}
  }
 };
+struct GradientAsset {gs_texture_t*texture=nullptr;Gradient gradient;bool valid=false;~GradientAsset(){gs_texture_destroy(texture);}};
 struct Asset {gs_texture_t*texture=nullptr;std::shared_ptr<const FxPixels>pixels;~Asset(){gs_texture_destroy(texture);}};
 bool denseBlur(const FxDefinition&d){return d.group==1&&(d.shader==0||d.shader==1||d.shader==2||d.shader==4||d.shader==5);}
-struct LayerResources {std::array<Surface,2>ping;Surface temporalRaw,glowExtract,environmentField,opticalInput,shadowExtract,starField;std::array<Surface,2>opticalPing;std::unique_ptr<FxBlur>blur,environmentBlur,backlightBlur,shadowSpread,shadowBlur;std::unique_ptr<FxAA>aa;std::map<std::string,std::unique_ptr<History>>history;std::map<std::string,std::unique_ptr<Asset>>assets;};
+bool surfaceDiffusion(const FxDefinition&d){return d.id=="FX06.1"||d.id=="FX13.2";}
+struct LayerResources {Surface lensSeed,rayField;std::unique_ptr<FxBlur>lensBlur,surfaceBlur;std::array<Surface,2>ping;Surface temporalRaw,glowExtract,environmentField,opticalInput,shadowExtract,starField;std::array<Surface,2>opticalPing;std::unique_ptr<FxBlur>blur,environmentBlur,backlightBlur,shadowSpread,shadowBlur;std::unique_ptr<FxAA>aa;std::map<std::string,std::unique_ptr<History>>history;std::map<std::string,std::unique_ptr<Asset>>assets;std::map<std::string,std::unique_ptr<GradientAsset>>gradients;gs_texture_t*held=nullptr;uint64_t heldTick=UINT64_MAX,heldEpoch=UINT64_MAX;~LayerResources(){gs_texture_destroy(held);}};
 }
+void primeFxShaders(){shaderText.clear();for(const auto*name:{"fx_common.body","fx_footer.body","fx_blur.body","fx_smaa.body"})shaderText[std::string("effects/")+name]=readShader(std::string("effects/")+name);for(int group=1;group<=15;++group){const auto name="effects/fx"+(group<10?std::string("0"):std::string())+std::to_string(group)+".body";shaderText[name]=readShader(name);}}
 struct FxRenderer::Impl {
  std::map<std::string,gs_effect_t*>effects;std::set<std::string>attempted,needed;std::map<std::string,std::unique_ptr<LayerResources>>layers;std::set<std::string>validIds;
  std::vector<std::string>instanceOrder;uint64_t allocated=0,draws=0,errors=0,frameStamp=UINT64_MAX,frameIndex=0;
@@ -58,9 +64,10 @@ struct FxRenderer::Impl {
    if(!compiled){++errors;blog(LOG_ERROR,"[SpatialFX 3.4.2] SMAA shader failed: %s",error?error:"missing shader");}bfree(error);return compiled;
   }
   auto common=file("effects/fx_common.body"),body=file("effects/fx"+(def.group<10?std::string("0"):std::string())+std::to_string(def.group)+".body"),footer=file("effects/fx_footer.body");
+  if(def.group==15)body=std::string(revealKernel)+body;
   // Specialize before D3D compilation: unused sibling branches must disappear.
   char*error=nullptr;
-  if(!body.empty()&&!footer.empty()&&specializeFxShader(common,body,def.shader,def.group==5||isLocalOptic(def))){
+  if(!body.empty()&&!footer.empty()&&specializeFxShader(common,body,def.shader,def.group==5||def.group==6||def.group==12||isLocalOptic(def))){
    // OBS compiles each declared technique. Keep only this child's render path.
    std::istringstream footerLines(footer);std::ostringstream selectedFooter;std::string footerLine;
    while(std::getline(footerLines,footerLine)){
@@ -72,6 +79,7 @@ struct FxRenderer::Impl {
    }
    footer=selectedFooter.str();
    if(def.id=="FX04.1")footer+="\nfloat4 StarFieldPS(FxVert v):TARGET { return float4(fx04_star((v.uv-content_rect.xy)/content_rect.zw),1); }\ntechnique StarField { pass { vertex_shader=FxVS(v); pixel_shader=StarFieldPS(v); } }\n";
+   if(def.id=="FX04.5")footer+="\nfloat4 RayFieldPS(FxVert v):TARGET { return float4(fx04_rays((v.uv-content_rect.xy)/content_rect.zw),1); }\ntechnique RayField { pass { vertex_shader=FxVS(v); pixel_shader=RayFieldPS(v); } }\n";
    blog(LOG_INFO,"[SpatialFX 3.4] compiling %s",def.id.c_str());
    compiled=gs_effect_create((common+"\n"+body+"\n"+footer).c_str(),("spatial-fx-"+def.id).c_str(),&error);
   }
@@ -81,32 +89,53 @@ struct FxRenderer::Impl {
 };
 FxRenderer::FxRenderer():impl(std::make_unique<Impl>()){}FxRenderer::~FxRenderer()=default;
 uint64_t FxRenderer::allocations()const{return impl->allocated;}uint64_t FxRenderer::passes()const{return impl->draws;}uint64_t FxRenderer::failures()const{return impl->errors;}
-void FxRenderer::beginFrame(const std::vector<Layer>&layers){auto&s=*impl;s.validIds.clear();s.needed.clear();s.instanceOrder.clear();for(auto&l:layers){s.instanceOrder.push_back(l.instanceId);bool pixel=false;for(auto&d:fxCatalog())if(!d.geometry&&!d.stage&&activeFx(l.fx,d)){pixel=true;s.needed.insert(d.id);if(denseBlur(d)||d.id=="FX04.0"||d.id=="FX05.0"||d.id=="FX05.1"||isLocalOptic(d))s.needed.insert("dense-blur");}if(pixel)s.validIds.insert(l.instanceId);}
+void FxRenderer::beginFrame(const std::vector<Layer>&layers){auto&s=*impl;s.validIds.clear();s.needed.clear();s.instanceOrder.clear();for(auto&l:layers){s.instanceOrder.push_back(l.instanceId);bool pixel=false;for(auto&d:fxCatalog())if(!d.geometry&&!d.stage&&activeFx(l.fx,d)){pixel=true;s.needed.insert(d.id);if(denseBlur(d)||surfaceDiffusion(d)||d.id=="FX04.0"||d.id=="FX05.0"||d.id=="FX05.1"||isLocalOptic(d))s.needed.insert("dense-blur");}if(pixel)s.validIds.insert(l.instanceId);}
  for(auto it=s.layers.begin();it!=s.layers.end();)if(!s.validIds.count(it->first))it=s.layers.erase(it);else++it;
  for(auto it=s.effects.begin();it!=s.effects.end();)if(!s.needed.count(it->first)){gs_effect_destroy(it->second);s.attempted.erase(it->first);it=s.effects.erase(it);}else++it;
  if(!s.needed.count("FX02.2"))s.smaaTables.reset();
 }
+gs_texture_t*FxRenderer::prepareSource(const Layer&layer,gs_texture_t*original,const FxRenderContext&ctx){
+ auto&s=*impl;if(!original)return original;const auto*d=fxDefinition("FX14.0");const auto*f=d?activeFx(layer.fx,*d):nullptr;auto old=s.layers.find(layer.instanceId);
+ if(!f){if(old!=s.layers.end()&&old->second->held){gs_texture_destroy(old->second->held);old->second->held=nullptr;}return original;}
+ auto&slot=s.layers[layer.instanceId];if(!slot)slot=std::make_unique<LayerResources>();auto&res=*slot;
+ const auto tick=uint64_t(std::floor(ctx.elapsed*std::clamp(f->values[0],1.,60.)));
+ const auto w=gs_texture_get_width(original),h=gs_texture_get_height(original);const auto format=gs_texture_get_color_format(original);
+ if(res.held&&(gs_texture_get_width(res.held)!=w||gs_texture_get_height(res.held)!=h||gs_texture_get_color_format(res.held)!=format)){gs_texture_destroy(res.held);res.held=nullptr;}
+ if(!res.held){res.held=gs_texture_create(w,h,format,1,nullptr,0);++s.allocated;res.heldEpoch=UINT64_MAX;}
+ if(res.held&&(res.heldEpoch!=ctx.historyEpoch||res.heldTick!=tick)){if(res.held!=original)gs_copy_texture(res.held,original);res.heldTick=tick;res.heldEpoch=ctx.historyEpoch;}
+ return res.held?res.held:original;
+}
 FxRenderResult FxRenderer::process(const Layer&layer,gs_texture_t*original,const FxRenderContext&inputContext,const std::vector<gs_texture_t*>&references){
  FxRenderContext ctx=inputContext;auto&s=*impl;if(!original||!s.validIds.count(layer.instanceId))return {original,original,0,0};if(s.frameStamp!=ctx.frame){s.frameStamp=ctx.frame;++s.frameIndex;}auto&slot=s.layers[layer.instanceId];if(!slot)slot=std::make_unique<LayerResources>();auto&res=*slot;auto*current=original;size_t ping=0;std::set<std::string>historyActive,assetsActive;bool blurActive=false,aaActive=false,glowActive=false,environmentActive=false,backlightActive=false;
  FxRenderResult output{original,original,0,0};
- const auto border=opticalPadding(layer.fx);bool optical=false;uint32_t opticalBorder=0;size_t opticalPing=0;
- std::vector<const FxDefinition*> definitions;
- for(const auto&d:fxCatalog())if(!isLocalOptic(d))definitions.push_back(&d);
- for(const auto&d:fxCatalog())if(isLocalOptic(d))definitions.push_back(&d);
- for(auto*definition:definitions){const auto&def=*definition;
-  auto*f=activeFx(layer.fx,def);if(!f||def.geometry||def.stage)continue;auto*e=s.effect(def);if(!e)continue;
+ const auto border=opticalPadding(layer.fx,ctx.width,ctx.height);bool optical=false,lensActive=false,surfaceBlurActive=false;OpticalPadding opticalBorder{};size_t opticalPing=0;
+ current=original=prepareSource(layer,original,ctx);output={original,original,0,0};
+ std::vector<const FxInstance*> instances;
+ for(const auto&d:fxCatalog())if(!isLocalOptic(d))for(const auto&f:layer.fx.effects)if(f.id==d.id&&fxEnabled(layer.fx,f))instances.push_back(&f);
+ for(const auto&d:fxCatalog())if(isLocalOptic(d))for(const auto&f:layer.fx.effects)if(f.id==d.id&&fxEnabled(layer.fx,f))instances.push_back(&f);
+ bool aaProcessed=false;for(auto*f:instances){const auto&def=*fxDefinition(f->id);if(def.family=="quality.antialias"){if(aaProcessed)continue;aaProcessed=true;}
+  if((def.id=="FX04.5"&&(f->values[2]<=0||f->values[5]<=0))||(def.id=="FX04.6"&&f->values[3]<=0))continue;
+  if(def.geometry||def.stage||def.id=="FX14.0"||(def.id=="FX01.7"&&f->values[4]<.5))continue;auto*e=s.effect(def);if(!e)continue;
+  if(def.id=="FX06.0"||def.id=="FX12.9"){
+   auto&slot=res.gradients[f->instanceId];if(!slot)slot=std::make_unique<GradientAsset>();auto&g=*slot;
+   if(!g.texture){g.texture=gs_texture_create(256,1,GS_RGBA32F,1,nullptr,GS_DYNAMIC);++s.allocated;}
+   if(g.texture&&(!g.valid||g.gradient!=f->gradient)){const auto pixels=gradientTexture(f->gradient);gs_texture_set_image(g.texture,reinterpret_cast<const uint8_t*>(pixels.data()),256*4*sizeof(float),false);g.gradient=f->gradient;g.valid=true;}
+   texture(e,"gradient_texture",g.texture);scalar(e,"gradient_enabled",g.texture?1:0);
+  }
+  texture(e,"normal_texture",ctx.normalTexture);scalar(e,"normal_texture_valid",ctx.normalTexture?1:0);
   if(isLocalOptic(def)&&!optical){
-   output.caster=current;optical=true;opticalBorder=border;
-   if(border){
+   output.caster=current;
+   if(border.x||border.y){
     auto*kernel=s.blurEffect();if(!kernel)continue;
-    const auto w=ctx.width+2*border,h=ctx.height+2*border;
+    const auto w=ctx.width+2*border.x,h=ctx.height+2*border.y;
     if(!res.opticalInput.begin(w,h,s.allocated)){++s.errors;continue;}
-    texture(kernel,"image",current);two(kernel,"input_size",ctx.width,ctx.height);two(kernel,"output_size",w,h);scalar(kernel,"border",border);
+    texture(kernel,"image",current);two(kernel,"input_size",ctx.width,ctx.height);two(kernel,"output_size",w,h);two(kernel,"border",border.x,border.y);
     four(kernel,"crop_rect",ctx.cropLeft,ctx.cropTop,1-ctx.cropRight,1-ctx.cropBottom);
     gs_blend_state_push();gs_enable_blending(false);while(gs_effect_loop(kernel,"Pad"))gs_draw_sprite(current,0,w,h);gs_blend_state_pop();gs_texrender_end(res.opticalInput.value);++s.draws;
     current=gs_texrender_get_texture(res.opticalInput.value);ctx.width=w;ctx.height=h;
-    output.paddingX=double(border)*ctx.sourceWidth/inputContext.width;output.paddingY=double(border)*ctx.sourceHeight/inputContext.height;
+    output.paddingX=double(border.x)*ctx.sourceWidth/inputContext.width;output.paddingY=double(border.y)*ctx.sourceHeight/inputContext.height;
    }
+   optical=true;opticalBorder=border;
   }
   auto*auxiliary=ctx.auxiliary;bool auxValid=false;
   if(def.id=="FX02.2"){
@@ -115,9 +144,9 @@ FxRenderResult FxRenderer::process(const Layer&layer,gs_texture_t*original,const
    if(result)current=result;else ++s.errors;continue;
   }
   if(!f->reference.empty()){for(size_t i=0;i<s.instanceOrder.size()&&i<references.size();++i)if(s.instanceOrder[i]==f->reference&&references[i]){auxiliary=references[i];auxValid=true;break;}}
-  if(f->pixels){assetsActive.insert(f->id);auto&a=res.assets[f->id];if(!a)a=std::make_unique<Asset>();if(a->pixels!=f->pixels){gs_texture_destroy(a->texture);const uint8_t*p=f->pixels->pixels.data();a->texture=gs_texture_create(f->pixels->width,f->pixels->height,GS_RGBA,1,&p,0);++s.allocated;a->pixels=f->pixels;}if(a->texture){auxiliary=a->texture;auxValid=true;}}
+  if(f->pixels){assetsActive.insert(f->instanceId);auto&a=res.assets[f->instanceId];if(!a)a=std::make_unique<Asset>();if(a->pixels!=f->pixels){gs_texture_destroy(a->texture);const uint8_t*p=f->pixels->pixels.data();a->texture=gs_texture_create(f->pixels->width,f->pixels->height,GS_RGBA,1,&p,0);++s.allocated;a->pixels=f->pixels;}if(a->texture){auxiliary=a->texture;auxValid=true;}}
   if(def.asset==FxAsset::Lut&&!auxValid)continue;
-  History*history=nullptr;if(def.history){historyActive.insert(f->id);auto&h=res.history[f->id];if(!h)h=std::make_unique<History>();history=h.get();history->prepare(ctx.width,ctx.height,ctx.frame,ctx.historyEpoch,ctx.advanceHistory,s.allocated);}
+  History*history=nullptr;if(def.history){historyActive.insert(f->instanceId);auto&h=res.history[f->instanceId];if(!h)h=std::make_unique<History>();history=h.get();history->prepare(ctx.width,ctx.height,ctx.frame,ctx.historyEpoch,ctx.advanceHistory,s.allocated);}
   // OBS tracks texture dependencies before D3D removes sibling branches.
   // Bind a valid image even for children which do not use the dense blur path.
   texture(e,"blur_image",current);scalar(e,"blur_minimum_radius",1);
@@ -156,10 +185,41 @@ FxRenderResult FxRenderer::process(const Layer&layer,gs_texture_t*original,const
    auto*blurred=res.blur->render(kernel,bright,ctx.width,ctx.height,def.id=="FX04.0"?f->values[1]:std::max(1.,f->values[0]/16),0,2,0,0,0,0,0,{},s.allocated,s.draws);
    if(!blurred){++s.errors;continue;}texture(e,"blur_image",blurred);
   }
+  if(def.id=="FX04.5"||def.id=="FX04.6"){
+   auto*kernel=s.blurEffect();if(!kernel)continue;
+   lensActive=true;if(!res.lensBlur)res.lensBlur=std::make_unique<FxBlur>();
+   // The guard covers the largest supported ghost blur and is independent of
+   // optical output dimensions, so rays and ghost copies reuse the same seed.
+   constexpr unsigned guard=64;
+   const auto w=inputContext.width+2*guard,h=inputContext.height+2*guard;
+   if(!res.lensSeed.begin(w,h,s.allocated)){++s.errors;continue;}
+   texture(kernel,"image",output.caster);two(kernel,"input_size",inputContext.width,inputContext.height);
+   two(kernel,"output_size",w,h);two(kernel,"border",guard,guard);
+   four(kernel,"crop_rect",ctx.cropLeft,ctx.cropTop,1-ctx.cropRight,1-ctx.cropBottom);
+   scalar(kernel,"threshold",def.id=="FX04.5"?f->values[3]:f->values[0]);
+   gs_blend_state_push();gs_enable_blending(false);while(gs_effect_loop(kernel,"LensSeed"))gs_draw_sprite(output.caster,0,w,h);gs_blend_state_pop();gs_texrender_end(res.lensSeed.value);++s.draws;
+   const double radius=def.id=="FX04.6"?f->values[2]:std::clamp(std::hypot(inputContext.width,inputContext.height)*f->values[2]/64.,1.,12.);
+   auto*seeds=res.lensBlur->render(kernel,gs_texrender_get_texture(res.lensSeed.value),w,h,radius,0,2,0,0,0,0,0,{},s.allocated,s.draws);
+   if(!seeds){++s.errors;continue;}
+   texture(e,"blur_image",seeds);
+   four(e,"lens_seed_rect",double(guard)/w,double(guard)/h,double(inputContext.width)/w,double(inputContext.height)/h);
+   const double bx=double(opticalBorder.x)/inputContext.width,by=double(opticalBorder.y)/inputContext.height;
+   four(e,"lens_bounds",ctx.cropLeft-bx,ctx.cropTop-by,1-ctx.cropRight+bx,1-ctx.cropBottom+by);
+   four(e,"lens_crop",ctx.cropLeft,ctx.cropTop,1-ctx.cropRight,1-ctx.cropBottom);
+   two(e,"lens_compress",border.compressX,border.compressY);
+  }
+  if(surfaceDiffusion(def)){
+   auto*kernel=s.blurEffect();if(!kernel)continue;
+   surfaceBlurActive=true;if(!res.surfaceBlur)res.surfaceBlur=std::make_unique<FxBlur>();
+   // Transparent boundaries supply the inner rim on opaque rectangular inputs.
+   // Anime diffusion samples the dense color field in the source footprint.
+   auto*field=res.surfaceBlur->render(kernel,current,ctx.width,ctx.height,f->values[0],0,def.id=="FX06.1"?2:0,0,0,0,0,0,{},s.allocated,s.draws);
+   if(!field){++s.errors;continue;}texture(e,"blur_image",field);
+  }
   if(def.id=="FX05.5"){
    auto*kernel=s.blurEffect();if(!kernel)continue;
    if(!res.shadowExtract.begin(ctx.width,ctx.height,s.allocated)){++s.errors;continue;}
-   texture(kernel,"image",border?gs_texrender_get_texture(res.opticalInput.value):output.caster);scalar(kernel,"shadow_inner",f->values[0]);
+   texture(kernel,"image",(border.x||border.y)?gs_texrender_get_texture(res.opticalInput.value):output.caster);scalar(kernel,"shadow_inner",f->values[0]);
    gs_blend_state_push();gs_enable_blending(false);while(gs_effect_loop(kernel,"ShadowMask"))gs_draw_sprite(current,0,ctx.width,ctx.height);gs_blend_state_pop();gs_texrender_end(res.shadowExtract.value);++s.draws;
    auto*mask=gs_texrender_get_texture(res.shadowExtract.value);
    if(!res.shadowSpread)res.shadowSpread=std::make_unique<FxBlur>();
@@ -180,17 +240,18 @@ FxRenderResult FxRenderer::process(const Layer&layer,gs_texture_t*original,const
    if(!blurred){++s.errors;continue;}texture(e,"blur_image",blurred);
    scalar(e,"blur_minimum_radius",std::max(double(ctx.width)/gs_texture_get_width(blurred),double(ctx.height)/gs_texture_get_height(blurred)));
   }
-  texture(e,"image",current);texture(e,"auxiliary",auxiliary?auxiliary:current);texture(e,"history_image",history&&history->valid?history->previous:current);texture(e,"effect_result",current);four(e,"content_rect",double(opticalBorder)/ctx.width,double(opticalBorder)/ctx.height,double(inputContext.width)/ctx.width,double(inputContext.height)/ctx.height);two(e,"pixel_size",1.0/inputContext.width,1.0/inputContext.height);two(e,"canvas_size",inputContext.width,inputContext.height);two(e,"motion_delta",ctx.motionX,ctx.motionY);scalar(e,"elapsed",ctx.elapsed);scalar(e,"frame_index",ctx.timelineClock?std::fmod(std::floor(ctx.elapsed*60.0),16777216.0):double(s.frameIndex%16777216));scalar(e,"history_valid",history&&history->valid?1:0);scalar(e,"history_time",history?history->time:ctx.elapsed);scalar(e,"frame_delta",history&&history->valid?std::max(0.0,ctx.elapsed-history->time):1.0/60);scalar(e,"auxiliary_valid",auxValid?1:0);scalar(e,"strength",f->strength);
-  const char*names[]={"p0","p1","p2","p3","p4","p5","p6","p7"};for(size_t j=0;j<8;++j)four(e,names[j],f->values[j*4],f->values[j*4+1],f->values[j*4+2],f->values[j*4+3]);four(e,"tint",f->color.x,f->color.y,f->color.z,1);four(e,"tint2",f->color2.x,f->color2.y,f->color2.z,1);const auto materialLight=localFxLighting(ctx.position,multiply(ctx.right,ctx.uvSpanX),multiply(ctx.down,ctx.uvSpanY),ctx.normal);three(e,"lamp_position",materialLight.position);three(e,"lamp_color",materialLight.color);scalar(e,"lamp_intensity",materialLight.intensity);scalar(e,"lamp_range",materialLight.range);three(e,"layer_position",ctx.position);three(e,"camera_position",ctx.cameraPosition);three(e,"layer_right",ctx.right);three(e,"layer_down",ctx.down);three(e,"layer_normal",ctx.normal);two(e,"layer_uv_center",ctx.uvCenterX,ctx.uvCenterY);scalar(e,"lut_size",f->pixels?f->pixels->lutSize:0);three(e,"lut_min",f->pixels?f->pixels->minimum:Vec3{});three(e,"lut_max",f->pixels?f->pixels->maximum:Vec3{1,1,1});
-  if(def.id=="FX04.1"){
+  texture(e,"image",current);texture(e,"auxiliary",auxiliary?auxiliary:current);texture(e,"history_image",history&&history->valid?history->previous:current);texture(e,"effect_result",current);four(e,"content_rect",double(opticalBorder.x)/ctx.width,double(opticalBorder.y)/ctx.height,double(inputContext.width)/ctx.width,double(inputContext.height)/ctx.height);two(e,"pixel_size",1.0/inputContext.width,1.0/inputContext.height);two(e,"canvas_size",inputContext.width,inputContext.height);two(e,"motion_delta",ctx.motionX,ctx.motionY);scalar(e,"elapsed",ctx.elapsed);scalar(e,"frame_index",ctx.timelineClock?std::fmod(std::floor(ctx.elapsed*60.0),16777216.0):double(s.frameIndex%16777216));scalar(e,"history_valid",history&&history->valid?1:0);scalar(e,"history_time",history?history->time:ctx.elapsed);scalar(e,"frame_delta",history&&history->valid?std::max(0.0,ctx.elapsed-history->time):1.0/60);scalar(e,"auxiliary_valid",auxValid?1:0);scalar(e,"strength",f->strength);
+  const char*names[]={"p0","p1","p2","p3","p4","p5","p6","p7"};for(size_t j=0;j<8;++j)four(e,names[j],f->values[j*4],f->values[j*4+1],f->values[j*4+2],f->values[j*4+3]);four(e,"tint",f->color.x,f->color.y,f->color.z,1);four(e,"tint2",f->color2.x,f->color2.y,f->color2.z,1);if(def.id=="FX07.2")four(e,"p0",1,f->values[1],f->values[2],f->values[3]);if(def.id=="FX07.20")four(e,"p0",0,f->values[1],f->values[2],f->values[3]);if(def.id=="FX08.9")four(e,"p0",0,f->values[1],f->values[2],f->values[3]);if(def.id=="FX08.90")four(e,"p0",1,f->values[1],f->values[2],f->values[3]);const auto materialLight=localFxLighting(ctx.position,multiply(ctx.right,ctx.uvSpanX),multiply(ctx.down,ctx.uvSpanY),ctx.normal);three(e,"lamp_position",materialLight.position);three(e,"lamp_color",materialLight.color);scalar(e,"lamp_intensity",materialLight.intensity);scalar(e,"lamp_range",materialLight.range);three(e,"layer_position",ctx.position);three(e,"camera_position",ctx.cameraPosition);three(e,"layer_right",ctx.right);three(e,"layer_down",ctx.down);three(e,"layer_normal",ctx.normal);two(e,"layer_uv_center",ctx.uvCenterX,ctx.uvCenterY);scalar(e,"lut_size",f->pixels?f->pixels->lutSize:0);three(e,"lut_min",f->pixels?f->pixels->minimum:Vec3{});three(e,"lut_max",f->pixels?f->pixels->maximum:Vec3{1,1,1});
+  if(def.id=="FX04.1"||def.id=="FX04.5"){
    // Integrate the dense seed field at bounded resolution, then upscale once.
-   const double reduction=std::min(1.,512./std::max(ctx.width,ctx.height));
+   const bool radial=def.id=="FX04.5";auto&field=radial?res.rayField:res.starField;
+   const double reduction=std::min(1.,(radial?960.:512.)/std::max(ctx.width,ctx.height));
    const auto w=std::max(1u,uint32_t(std::ceil(ctx.width*reduction))),h=std::max(1u,uint32_t(std::ceil(ctx.height*reduction)));
-   if(!res.starField.begin(w,h,s.allocated)){++s.errors;continue;}
-   gs_blend_state_push();gs_enable_blending(false);while(gs_effect_loop(e,"StarField"))gs_draw_sprite(current,0,w,h);gs_blend_state_pop();gs_texrender_end(res.starField.value);++s.draws;
+   if(!field.begin(w,h,s.allocated)){++s.errors;continue;}
+   gs_blend_state_push();gs_enable_blending(false);while(gs_effect_loop(e,radial?"RayField":"StarField"))gs_draw_sprite(current,0,w,h);gs_blend_state_pop();gs_texrender_end(field.value);++s.draws;
    // OBS clears all constants after each technique.
-   texture(e,"image",current);texture(e,"blur_image",gs_texrender_get_texture(res.starField.value));
-   four(e,"content_rect",double(opticalBorder)/ctx.width,double(opticalBorder)/ctx.height,double(inputContext.width)/ctx.width,double(inputContext.height)/ctx.height);
+   texture(e,"image",current);texture(e,"blur_image",gs_texrender_get_texture(field.value));
+   four(e,"content_rect",double(opticalBorder.x)/ctx.width,double(opticalBorder.y)/ctx.height,double(inputContext.width)/ctx.width,double(inputContext.height)/ctx.height);
    scalar(e,"strength",f->strength);four(e,"tint",f->color.x,f->color.y,f->color.z,1);four(e,"p1",f->values[4],f->values[5],0,0);
   }
   if(history){
@@ -211,6 +272,9 @@ FxRenderResult FxRenderer::process(const Layer&layer,gs_texture_t*original,const
  if(historyActive.empty())res.temporalRaw.release();
  if(!blurActive)res.blur.reset();
  if(!glowActive)res.glowExtract.release();
+ if(!surfaceBlurActive)res.surfaceBlur.reset();
+ if(!lensActive){res.lensSeed.release();res.lensBlur.reset();}
+ if(!activeFx(layer.fx,*fxDefinition("FX04.5")))res.rayField.release();
  if(!environmentActive){res.environmentBlur.reset();res.environmentField.release();}
  if(!backlightActive)res.backlightBlur.reset();
  if(!aaActive)res.aa.reset();
