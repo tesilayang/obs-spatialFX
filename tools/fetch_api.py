@@ -6,16 +6,18 @@ def run(kind):
     if kind=='ninja':
         release=json.load(urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/ninja-build/ninja/releases/tags/v1.13.1',headers=original.UA),timeout=30))
         asset=next(a for a in release['assets'] if a['name']=='ninja-win.zip')
-        folder=ROOT/'third_party/ninja'
+        folder=ROOT/'shared/toolchain/third_party/ninja'
     else:
         release=json.loads((ROOT/('tools/cmake-release.json' if kind=='cmake' else 'tools/qt-release.json')).read_text(encoding='utf-8-sig'))
         asset=next(a for a in release['assets'] if (a['name'].endswith('windows-x86_64.zip') if kind=='cmake' else a['name']=='windows-deps-qt6-2025-07-11-x64.zip'))
-        folder=ROOT/'third_party'/kind
+        folder=ROOT/'shared/toolchain/third_party'/kind
     original.UA['Accept']='application/octet-stream'
-    dest=original.fetch(asset['url']+'?download=1',ROOT/'third_party'/('api-'+asset['name']))
-    import hashlib
     expected=asset.get('digest','').replace('sha256:','')
     if kind=='qt6': expected='0e76bf0555dd5382838850b748d3dcfab44a1e1058441309ab54e1a65b156d0a'
+    if kind=='cmake': expected='326c826486d46a23cf9d5a1c9ee3a567d427bdd02c4a34071937a2a675cff004'
+    if kind=='ninja': expected='26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf'
+    dest=original.fetch(asset['url']+'?download=1',ROOT/'shared/toolchain/third_party'/('api-'+asset['name']),expected)
+    import hashlib
     if expected: assert hashlib.sha256(dest.read_bytes()).hexdigest()==expected
     with zipfile.ZipFile(dest) as z: z.extractall(folder)
     print('READY',kind,flush=True)

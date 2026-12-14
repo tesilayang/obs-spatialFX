@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "description": "Identical OBS 33.0.1 portable configuration snapshots. Every relative file path and SHA256 matched the canonical tree before removal.",
+  "canonical": "archive/versions/v3.6/evidence/v3.6/baseline-config",
+  "files": 153,
+  "treeSha256": "1163A7D973DCC5E662ADFC46E13637FBCC5728D1E053BBE73579AE73CB0E11EA",
+  "bytesPerCopy": 302882864,
+  "duplicateCopies": 14,
+  "recoveredBytes": 4240360096,
+  "removed": [
+    "archive/versions/v3.6.1/evidence/v3.6.1/baseline-config",
+    "archive/versions/v3.6.2/evidence/v3.6.2/baseline-config",
+    "archive/versions/v3.6.2/evidence/v3.6.2-shadowfix/baseline-config",
+    "archive/versions/v3.6.3/evidence/publish-v363/baseline-config",
+    "archive/versions/v3.6.3/evidence/showcase-v363/config-before",
+    "archive/versions/v3.6.3/evidence/showcase-v363/performance/config-before",
+    "archive/versions/v3.6.3/evidence/v3.6.3/baseline-config",
+    "archive/versions/v3.6.3/evidence/v3.6.3-fxfix/baseline-config",
+    "archive/versions/v3.6.3/evidence/v3.6.3-shadow-isolation/baseline-config",
+    "archive/versions/v3.6.4/evidence/v3.6.4/alpha/baseline-runtime/config",
+    "archive/versions/v3.6.4/evidence/v3.6.4/final-before/config",
+    "archive/versions/v3.6.5/evidence/v3.6.5/before/config",
+    "archive/versions/v3.6.5/evidence/v3.6.5-window-capture/before/config",
+    "archive/versions/v3.6.6/evidence/v3.6.6-b/before/config"
+  ]
+}

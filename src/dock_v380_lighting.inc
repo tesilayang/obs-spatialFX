@@ -34,6 +34,17 @@ void SpatialDock::initV380Lighting(QFormLayout*layers,QFormLayout*lights){
 void SpatialDock::syncV380Lighting(){
  if(!findChild<QCheckBox*>("spatial.material380.enabled"))return;const bool was=loading;loading=true;const int i=selectedLayer();const bool valid=i>=0&&size_t(i)<model.layers.size();const int h=lightHandleBase-std::max(0,lightChoice->currentIndex());const auto light=evaluateLight(model,h,toTime(model.timelinePosition),model.playing||model.timelinePreview);const bool editable=!objectLocked(model,h),spot=light.type==int(LightType::Spot);
  for(auto*field:findChildren<QDoubleSpinBox*>()){const auto name=field->objectName();if(name.startsWith("spatial.material380.")){const auto key=name.mid(QString("spatial.material380.").size()).toStdString();const QSignalBlocker blocked(field);field->setEnabled(valid&&!objectLocked(model,i)&&model.layers[size_t(i)].material.enabled);field->setValue(valid?evaluatedValue(model,i,"material."+key,toTime(model.timelinePosition),model.playing||model.timelinePreview):0);if(auto*row=dynamic_cast<NumericSlider*>(field->parentWidget()))row->refresh();}else if(name.startsWith("spatial.spot380.")){const auto key=name.mid(QString("spatial.spot380.").size()).toStdString();const QSignalBlocker blocked(field);bool active=editable&&spot;if(key=="rx"||key=="ry"||key=="rz")active&=!light.targetEnabled;if(key.rfind("target",0)==0)active&=light.targetEnabled;if(key=="coneY")active&=!light.coneLinked;if(key.rfind("beam",0)==0)active&=light.beamEnabled;field->setEnabled(active);field->setValue(evaluatedValue(model,h,key,toTime(model.timelinePosition),model.playing||model.timelinePreview));if(auto*row=dynamic_cast<NumericSlider*>(field->parentWidget()))row->refresh();}}
+ if(shadowOptions)shadowOptions(light.shadows);
+ if(auto*guide=findChild<QLabel*>("spatial.light-guide390")){
+    guide->setText(!model.fx.enabled?QString::fromUtf8("平面布景不用开灯。想给人物补光，先打开上方开关。"):
+      !light.enabled?QString::fromUtf8("选一盏灯，勾选「用这盏灯照亮图层」。显示灯具不会开启照明。"):
+      light.shadows&&std::none_of(model.layers.begin(),model.layers.end(),[&](const auto&layer){return layer.receiveShadow&&(light.receiverInstances.empty()||std::find(light.receiverInstances.begin(),light.receiverInstances.end(),layer.instanceId)!=light.receiverInstances.end());})?QString::fromUtf8("请在「位置、绑定与阴影」选择接收阴影的图层，并开启该层的接收阴影。"):
+      QString::fromUtf8("先调整强度、范围和颜色。看不到变化？检查图层是否接收灯光。"));
+ }
+ for(const char*key:{"spatial.spot380.fold","spatial.spot380.beamfold"})if(auto*toggle=findChild<QPushButton*>(key)){
+    toggle->setVisible(spot);
+    if(auto*body=findChild<QWidget*>(QString::fromUtf8(key)+".body"))body->setVisible(spot&&toggle->isChecked());
+ }
  const auto check=[&](const char*name,bool checked,bool enabled){if(auto*w=findChild<QCheckBox*>(name)){const QSignalBlocker blocked(w);w->setChecked(checked);w->setEnabled(enabled);}};
  check("spatial.material380.enabled",valid&&model.layers[size_t(i)].material.enabled,valid&&!objectLocked(model,i));check("spatial.material380.invert",valid&&model.layers[size_t(i)].material.invert,valid&&!objectLocked(model,i)&&model.layers[size_t(i)].material.enabled);check("spatial.spot380.linked",light.coneLinked,editable&&spot);check("spatial.spot380.beamEnabled",light.beamEnabled,editable&&spot);
  if(auto*w=findChild<QComboBox*>("spatial.spot380.type")){const QSignalBlocker blocked(w);w->setCurrentIndex(light.type);w->setEnabled(editable);}if(auto*w=findChild<QComboBox*>("spatial.spot380.aim")){const QSignalBlocker blocked(w);w->setCurrentIndex(light.targetEnabled?1:0);w->setEnabled(editable&&spot);}

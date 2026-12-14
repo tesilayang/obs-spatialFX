@@ -8,8 +8,8 @@ pkg='microsoft.vc.'+context['msvc_ver']+'.crt.x64.store.base'
 for payload in context['packages'][pkg][0]['payloads']:
     print('RUNTIME LIB PACKAGE',payload['fileName'],payload['size'],flush=True)
     context['download_progress'](payload['url'],payload['sha256'],payload['fileName'])
-    with zipfile.ZipFile(pathlib.Path('downloads')/payload['fileName']) as z:
+    with zipfile.ZipFile(pathlib.Path('shared/toolchain/downloads')/payload['fileName']) as z:
         for name in z.namelist():
             if name.startswith('Contents/'):
-                dest=pathlib.Path('msvc')/pathlib.Path(name).relative_to('Contents');dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
+                dest=pathlib.Path('shared/toolchain/msvc')/pathlib.Path(name).relative_to('Contents');dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
 print('RUNTIME LIBS READY',flush=True)

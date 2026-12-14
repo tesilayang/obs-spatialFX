@@ -1,30 +1,49 @@
-# OBS Spatial FX
+# OBS Spatial FX · v3.9.0
 
-**在 OBS 内搭建空间舞台，制作镜头动画、灯光、特效与程序装饰。**
+在 OBS 里把背景、人物和前景叠成一个直播画面，再给它加上推拉镜头、自动切镜、灯光和特效。一个场景就能在全景和近景之间切换。
 
-Windows x64 原生 OBS Dock 插件，使用 C++17 和 Qt6。把已有背景、人物和前景导入舞台，分配空间深度，再用时间轴驱动摄像机、图层、灯光与 FX。
+**[下载 Windows x64 安装包](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.9.0/OBS_Spatial_FX_V3.9.0_Setup.exe)**　·　**[下载新手图解](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.9.0/OBS_Spatial_FX_V3.9.0_Beginner_Guide.html)**　·　[下载功能说明书](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.9.0/OBS_Spatial_FX_V3.9.0_Manual.html)　·　[查看全部发布文件](https://github.com/tesilayang/obs-spatialFX/releases/tag/v3.9.0)
 
-**当前版本：v3.8.0。兼容性验收：OBS 33.0.1。**
+适用于 Windows 10 1909 及以上版本和 Windows 11 x64。实机验证使用 OBS Studio 33.0.1 和 D3D11。升级前请先备份 OBS 场景集合和旧工程。
 
-[下载 v3.8.0](https://github.com/tesilayang/obs-spatialFX/releases/tag/v3.8.0) · [安装包](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.8.0/OBS_Spatial_FX_V3.8.0_Setup.exe) · [离线 HTML 说明书（v3.7.0）](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.7.0/OBS_Spatial_FX_V3.7.0_Manual.html) · [对应源码 ZIP](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.8.0/OBS_Spatial_FX_V3.8.0_Source.zip)
+## 第一次用，先搭好画面
 
-## v3.8.0 更新
+两本 HTML 说明书下载后都能用浏览器离线打开。**新手图解共 29 页**，内含两张练习图。跟着前 21 页摆好海边小猫，再按需学习切镜。也可以直接看[文字版快速上手](docs/v3.9.0/USER_GUIDE.md)。
 
-- **空间受光**：自动生成 HD-2D 材质；新增椭圆聚光灯、目标跟随和可见光路。
-- **粒子装饰**：支持图层粒子和全局独立对象。新增十字闪光、柔焦散光灯、霓虹心形；粒子随机漂移，心形与十字支持可调尺寸呼吸。
-- **时间效果**：多重彩色历史残像、局部 FPS 控制；描边与颜色叠加支持多色渐变。
-- **手动转场**：22 种解析遮罩、图层切入与缩放、可关键帧控制的 21:9 黑边。
-- **界面与修复**：FX 整理为十类，保留卡片式直接勾选操作；优化窄屏参数布局，修复光效截断、内发光与线稿消失、残像闪烁和时间轴联动。
+1. **安装插件。** 退出所有 OBS 窗口，运行 `OBS_Spatial_FX_V3.9.0_Setup.exe`。安装后重新打开 OBS。便携版请使用安装器创建的便携启动入口。
+2. **新建舞台。** 选一个已有背景和人物的场景，打开「停靠窗口 → OBS Spatial FX」，在「镜头与卡片」点「新建舞台」。
+3. **导入素材。** 在最上面的「图层与动画」点「＋ 导入图层」，勾选背景和人物，点「导入所选」。OBS 来源旁的眼睛会关闭，避免画面出现两份。
+4. **把人物放到前面。** 将人物行拖到背景行上方。同一平面上，时间轴越靠上，画面越靠前。调整位置和大小后，全景就搭好了。
 
-完整变更见 [v3.8.0 Release](https://github.com/tesilayang/obs-spatialFX/releases/tag/v3.8.0)。本版使用 schema8，v3.7.0、v3.7.1 的 schema7 工程可迁移到新结构。
+想移除一层时，点图层名称再按 `Delete`，确认后可撤销。OBS 原始来源会保留。旧工程已有的空间纵深会继续生效。
 
-![v3.7.0 实际 OBS 输出：背景与底板接边、人物插片和连续软阴影](docs/v3.7.0/manual/screenshots/assembly-soft.png)
+## v3.9.0 怎样切镜头
+
+展开「摄像机与多机位」，用标题右侧的下拉框选择一种方式。**预览会同步改变 OBS 的实际输出，建议开播前调好。**
+
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 让全景慢慢拉近 | 选「时间轴循环」。在 0 秒点「记录」，移到 3 秒，拉近视角再记录一次。回到开头播放。撤销和重做在播放按钮下方。 |
+| 直播时手动切近景 | 选「机位卡片」→「增加机位」。点新卡右侧的「设置」，在列表下方调好近景，点「应用」。之后点卡面就能切镜。 |
+| 每隔几秒自动切换 | 让至少两张卡参与轮换，选择固定秒数和顺序或随机。拖卡片左侧手柄可以改顺序。每张卡都能单独循环自己的动效。 |
+| 跟音乐换镜头 | 在「额外功能 · 节拍」分析音乐，回到机位卡片点「使用已识别 BPM」，也可以手动输入。120 BPM 时每 4 拍切一次，就是每 2 秒切一次。 |
+| 按节目时间精确安排 | 在「时间轴循环」打开舞台旁的「更多 → 显示镜头片段编排」。拖动片段调整开始时间，拖动两端改变时长。 |
+
+切入哪张卡，就使用那张卡的过渡。可选硬切、黑场、白场或镜头运动，也可用「统一切入过渡」批量设置。400 毫秒等于 0.4 秒。
+
+| 图层与动画 | 时间轴循环 | 机位卡片与设置 |
+| :---: | :---: | :---: |
+| ![导入图层和调整位置](docs/v3.9.0/images/layer-editor.png) | ![主摄像机的独立时间轴](docs/v3.9.0/images/camera-track.png) | ![在卡片列表下方编辑机位](docs/v3.9.0/images/card-settings.png) |
+
+**灯光与空间**　平面叠图可以直接使用。需要补光时，在「灯光与舞台」打开「① 开启舞台灯光」，选灯后打开「② 用这盏灯照亮图层」。需要折叠背景、铺底板或摆插片时，在摄像机下方展开「空间装配与插片」。
+
+**操作调整**　滚轮浏览轨道，按住 `Ctrl` 滚动可缩放时间轴，按住 `Alt` 滚动可平移。滚动页面时，指针经过数字框和滑条不会误改参数。舞台转场与画幅也能在 FX 页按卡片管理。
 
 ## 主要功能
 
 | 模块 | 可以完成的工作 |
 |---|---|
-| 镜头与动画 | 导入已有 OBS 来源；同源多实例；XYZ、旋转、缩放、透明度、摄像机视野角、目标与环绕 |
+| 镜头与卡片 | 导入已有 OBS 来源；同源多实例；XYZ、旋转、缩放、透明度、摄像机视野角、目标与环绕 |
 | 空间装配 | 多底板、插片落板、箱体接边、世界尺寸、锚点、摄像机朝向与三轴选择、四视图与浮动结构窗口 |
 | 时间轴 | 摄像机、图层、灯光、FX 与程序对象参数轨；记录、自动关键帧、复制粘贴、拖帧、锁定、撤销重做 |
 | 曲线 | 线性、缓入、缓出、缓入缓出、保持与贝塞尔；精确秒数、实际参数值、旋转圈数 |
@@ -63,20 +82,9 @@ FX 页点击“＋”选择已导入实例，再点亮大类、勾选子功能�
 3. **导入工程 JSON**：按存档场景名匹配；同名确认覆盖，无同名新建，缺素材可手工重链接。
 4. **导入完整工程包**：选择含 `project.json` 的文件夹，或 ZIP 加解压位置；校验和重新链接后新建场景。
 
+常规版插件安装在 `C:\ProgramData\obs-studio\plugins\obs-spatial-fx`。Windows“程序和功能”提供卸载入口。
 
-
-## 安装与第一个镜头
-
-1. 下载运行 `OBS_Spatial_FX_V3.8.0_Setup.exe`，安装前关闭所有 OBS。
-2. 常规版正常启动；便携版使用安装器创建的便携启动入口。
-3. 在 OBS“停靠窗口”打开 **OBS Spatial FX**，选场景并新建舞台。
-4. 在“镜头与动画”导入已有素材，0 秒摆布局；需要箱体时在“图层结构”设置用途与参考面。
-5. 0 秒记录摄像机起点，3 秒改变位置并记录，回到开头播放。
-6. 按需启用灯光、FX 或预设，正常保存 OBS 场景。
-
-插件目录：`C:\ProgramData\obs-studio\plugins\obs-spatial-fx`。Windows“程序和功能”提供卸载入口。
-
-## 开发环境
+## 兼容性与开发环境
 
 目标系统为 Windows 10 1909+ / Windows 11 x64。当前兼容性验收仅运行 OBS 33.0.1。
 
@@ -99,26 +107,14 @@ FX 页点击“＋”选择已导入实例，再点亮大类、勾选子功能�
 
 ## 开发与贡献
 
-```text
-src/          Dock、空间求值、动画、灯光、FX、粒子、预设与工程管理
- data/        OBS 着色器、查找表与许可声明
-installer/    Windows 安装与卸载
- tests/       C++ 专项及隔离 OBS 集成测试
- tools/       依赖准备、构建、验证与打包
- docs/        坐标约定、开发记录、测试报告与版本说明书
-```
+[下载源码快照](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.9.0/OBS_Spatial_FX_V3.9.0_Source.zip) · [校验文件](https://github.com/tesilayang/obs-spatialFX/releases/download/v3.9.0/SHA256SUMS.txt) · [版本实施记录](docs/v3.9.0/IMPLEMENTATION.md) · [安装验收记录](docs/testing/archive/v3.9.0/installed33/verification.json)
 
-```powershell
-python tools/bootstrap.py
-python tools/prepare_sdk.py "你的 OBS 安装目录"
-& tools/build.cmd 5
-& tools/test.cmd
-```
+插件使用 C++17 和 Qt 6。`src/` 包含编辑和渲染代码，`data/` 保存着色器和许可声明，`installer/` 负责 Windows 安装与卸载。完整历史文档和测试报告请在仓库查看。
 
-参见[构建说明](BUILDING.md)、[坐标约定](docs/architecture/SPATIAL_COORDINATE_CONTRACT.md)、[实施记录](docs/v3.8.0/IMPLEMENTATION.md)与[开发交付标准](DEVELOPMENT_STANDARDS.md)。`build/`、`dist/`、`work/`、SDK 和缓存不入 Git；安装包、源码快照及校验值通过 Release 下载。QA 驱动只用于隔离测试。
+开始前请阅读 [AGENTS.md](AGENTS.md)、[构建与验收](BUILDING.md)、[开发与交付标准](DEVELOPMENT_STANDARDS.md)和[坐标约定](docs/architecture/SPATIAL_COORDINATE_CONTRACT.md)。每个阶段保存对应的前检结果并在结束时复核。版本更新使用 `tools/finish.cmd` 完成构建、回归和实机验收。共享 OBS 由正式流程调用，测试驱动仅用于隔离验收。
 
 报告问题请提供版本、硬件与驱动、复现步骤及去除私人信息后的 OBS 日志。
 
 ## 许可
 
-采用 [GPL v2](LICENSE)。第三方来源、许可证与改写范围见[算法说明](docs/v3.4.1/ALGORITHM_PROVENANCE.md)与 [AA_NOTICES.txt](data/effects/AA_NOTICES.txt)。
+采用 [GPL v2](LICENSE)。第三方来源、许可证与改写范围见[算法说明](docs/research/archive/v3.4.1/third-party-algorithms/ALGORITHM_PROVENANCE.md)与 [AA_NOTICES.txt](data/effects/AA_NOTICES.txt)。

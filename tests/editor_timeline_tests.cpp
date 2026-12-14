@@ -1,4 +1,8 @@
 #include "editor.hpp"
+#include "camera_panel.hpp"
+#include <QListWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QApplication>
 #include <QComboBox>
 #include <QCheckBox>
@@ -9,6 +13,9 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QWheelEvent>
+#include <QSlider>
+#include "hover_help.hpp"
 #include <obs-module.h>
 #include <iostream>
 #include <cstdlib>
@@ -18,7 +25,25 @@ void check(bool ok,const char*message){if(!ok){std::cerr<<"FAIL: "<<message<<'\n
 template<class T>T* field(QWidget&w,const char*name){auto*p=w.findChild<T*>(name);check(p!=nullptr,name);return p;}
 void popupAction(const QString&name,bool confirm=true){QTimer::singleShot(0,qApp,[name,confirm]{for(auto*w:QApplication::topLevelWidgets())if(auto*m=qobject_cast<QMenu*>(w)){for(auto*a:m->actions())if(a->objectName()==name){if(confirm)QTimer::singleShot(0,qApp,[]{for(auto*w:QApplication::topLevelWidgets())if(auto*b=qobject_cast<QMessageBox*>(w)){if(auto*yes=b->button(QMessageBox::Yes))yes->click();else if(auto*ok=b->button(QMessageBox::Ok))ok->click();}});m->setActiveAction(a);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(m,&enter);return;}}});}
 void context(CameraEditor&w,int row,const char*name,bool confirm=true){popupAction(name,confirm);QPointF pos(80,32+row*27+13);QMouseEvent event(QEvent::MouseButtonPress,pos,pos,Qt::RightButton,Qt::RightButton,Qt::NoModifier);QApplication::sendEvent(w.timeline,&event);QApplication::processEvents();}
-int main(int argc,char**argv){std::cout.setf(std::ios::unitbuf);check(obs_startup("en-US",nullptr,nullptr),"libobs initialized");struct Shutdown{~Shutdown(){obs_shutdown();}} shutdown;QApplication app(argc,argv);StageModel model;Layer l;l.instanceId="actor";l.sourceUuid="source";l.label="角色";model.layers.push_back(l);model.light.instanceId="lamp";model.light.present=true;
+#include "camera_panel_tests.inc"
+int main(int argc,char**argv){std::cout.setf(std::ios::unitbuf);check(obs_startup("en-US",nullptr,nullptr),"libobs initialized");struct Shutdown{~Shutdown(){obs_shutdown();}} shutdown;QApplication app(argc,argv);if(app.arguments().contains("--camera-panel"))return cameraPanelTests();StageModel model;Layer l;l.instanceId="actor";l.sourceUuid="source";l.label="角色";model.layers.push_back(l);model.light.instanceId="lamp";model.light.present=true;
+ {
+  StageModel m;m.layers={l};m.layers[0].animation["x"].put({0,4});CameraEditor e(&m);
+  e.resize(920,1200);e.show();QApplication::processEvents();
+  auto click=[&](int x,int y){QPointF pos(x,y);QMouseEvent ev(QEvent::MouseButtonPress,pos,pos,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(e.timeline,&ev);};
+  auto del=[&]{QKeyEvent k(QEvent::KeyPress,Qt::Key_Delete,Qt::NoModifier);QApplication::sendEvent(e.timeline,&k);};
+  click(200,10);del();check(m.layers.front().animation["x"].contains(0),"ruler Delete never erases a playhead key");
+  for(bool accept:{false,true}){
+   click(80,32+2*27+13);bool dialog=false;
+   QTimer::singleShot(0,&e,[&]{if(auto*b=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){dialog=true;b->button(accept?QMessageBox::Yes:QMessageBox::Cancel)->click();}});
+   del();check(dialog&&m.layers.size()==(accept?0:1),"layer Delete confirms, cancel preserves object");
+  }
+  e.undo();check(m.layers.size()==1&&m.layers[0].animation["x"].contains(0),"undo restores deleted layer keys");
+  m.playing=true;m.timelinePosition=1;auto program=m.program;program.shots.push_back({2,"close"});
+  e.applyCameraProgram(program);m.timelinePosition=2;e.undo();
+  check(m.playing&&m.timelinePosition==2&&m.program.shots.size()==1,"camera undo preserves live stage transport");
+  m.timelinePosition=3;e.redo();check(m.playing&&m.timelinePosition==3&&m.program.shots.size()==2,"camera redo preserves live stage transport");
+ }
  auto*def=fxDefinition("FX03.0");auto f=makeFx(*def);f.enabled=true;model.layers[0].fx.attached=true;model.layers[0].fx.groups[2]=true;model.layers[0].fx.effects.push_back(f);
  CameraEditor editor(&model);editor.resize(950,1200);editor.show();QApplication::processEvents();auto*objects=field<QComboBox>(editor,"spatial.editor-object");check(objects->count()==5,"object picker contains camera composite layer FX and light");
  objects->setCurrentIndex(objects->findData(lightHandleBase));auto*intensity=field<QDoubleSpinBox>(editor,"spatial.param32.intensity");check(intensity->value()==1.5,"light inspector starts at base value");editor.record();editor.seek(toTime(2));model.autoKey=true;intensity->setValue(4.5);check(model.light.animation["intensity"].contains(toTime(2)),"light inspector writes native key");editor.seek(toTime(1));check(std::abs(intensity->value()-3)<.001,"light inspector follows interpolated playhead");
@@ -75,5 +100,33 @@ int main(int argc,char**argv){std::cout.setf(std::ios::unitbuf);check(obs_startu
  check(echoEditor.active!=echoHandle,"shortcuts cannot select a hidden effect");
  echoEditor.undo();echoEditor.selectTimelineObject(echoHandle);
  check(picker->currentData()==echoHandle&&objectAnimation(echoModel,echoHandle).at("strength").contains(0),"undo restores the selected effect's keys and identity");
+ StageModel test;for(int i=0;i<14;++i){Layer item;item.instanceId="layer"+std::to_string(i);test.layers.push_back(item);}
+ auto&anim=test.layers[0].animation;anim["x"].put({toTime(1),42,Interpolation::Hold});anim["y"].put({toTime(1),11});anim["y"].put({toTime(2),99});
+ CameraEditor editor381(&test);installHoverHelp(&editor381);editor381.selectLayer(0);editor381.seek(toTime(1));
+ auto*t=editor381.timeline;auto*dest=field<QDoubleSpinBox>(editor381,"spatial.destination381");auto*go=field<QPushButton>(editor381,"spatial.move-key381");
+ auto wheel=[](QWidget*w,int d,Qt::KeyboardModifiers mods=Qt::NoModifier){QPointF pos(240,60);QWheelEvent ev(pos,w->mapToGlobal(pos),{},QPoint(0,d),Qt::NoButton,mods,Qt::NoScrollPhase,false);QApplication::sendEvent(w,&ev);};
+ StageModel bars;bars.widescreenAttached=true;CameraEditor barsEditor(&bars);barsEditor.selectTimelineObject(widescreenHandle);
+ check(barsEditor.active==widescreenHandle&&timelineParameters(bars,widescreenHandle).size()==1&&!objectParameter(bars,-2,"widescreenProgress"),"attached stage has its own track and inspector");
+ auto*progress=field<QDoubleSpinBox>(barsEditor,"spatial.param32.widescreenProgress");progress->setValue(.25);barsEditor.record();
+ check(bars.widescreenAnimation.at("widescreenProgress").contains(0),"stage inspector records independent key");
+ context(barsEditor,2,"spatial.delete-object364");check(!bars.hasWidescreen(),"timeline deletion removes stage");barsEditor.undo();check(bars.hasWidescreen()&&bars.widescreenAnimation.at("widescreenProgress").contains(0),"stage deletion undo restores key");
+ const int initialRows=t->vertical->maximum();QPointF triangle(10,44);
+ QMouseEvent expand(QEvent::MouseButtonPress,triangle,triangle,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+ QApplication::sendEvent(t,&expand);check(t->vertical->maximum()>initialRows,"first click expands camera");
+ check(t->height()==302&&t->vertical->maximum()>0,"ten visible rows");wheel(t,-120);t->rebuild();check(t->vertical->value()==1,"wheel scroll survives refresh");
+ wheel(t,120,Qt::ControlModifier);check(t->viewSpan<6&&t->viewStart>0,"zoom around pointer");const auto start=t->viewStart;
+ wheel(t,-120,Qt::ShiftModifier);check(t->viewStart==start,"Shift wheel never pans");wheel(t,-120,Qt::AltModifier);check(t->viewStart>start&&test.timelinePosition==1&&t->horizontal->value()>0,"pan without seeking");
+ t->horizontal->setValue(0);check(t->viewStart==0,"horizontal scrollbar updates viewport");
+ dest->setValue(2);wheel(dest,120);check(dest->value()==2&&test.timelinePosition==1,"wheel ignored and destination independent");
+ QKeyEvent up(QEvent::KeyPress,Qt::Key_Up,Qt::NoModifier);QApplication::sendEvent(dest,&up);check(dest->value()>2,"keyboard increment retained");
+ auto*slider=editor381.findChild<QSlider*>();check(slider!=nullptr,"numeric slider exists");auto previous=slider->value();wheel(slider,120);wheel(slider,-120);check(slider->value()==previous,"slider wheel ignored");
+ t->select(0,"");dest->setValue(2);bool conflict=false;editor381.message=[&](QString,bool error){conflict=error;};go->click();
+ check(conflict&&test.layers[0].animation.at("x").contains(toTime(1))&&test.timelinePosition==1,"summary collision cancels whole move");
+ dest->setValue(12.345678);test.keyPositionsLocked=true;editor381.refreshValues();check(!go->isEnabled(),"position lock");test.keyPositionsLocked=false;
+ test.layers[0].animation["y"].locked=true;editor381.refreshValues();check(!go->isEnabled(),"locked member prevents partial move");
+ t->select(0,"x");go->click();check(test.timelinePosition==12.345678&&t->viewStart>0&&test.layers[0].animation.at("y").contains(toTime(1)),"individual exact move follows pointer");
+ auto moved=test.layers[0].animation.at("x").keys().back();check(moved.value==42&&moved.interpolation==Interpolation::Hold&&moved.time==toTime(12.345678),"key data preserved");
+ editor381.undo();check(test.layers[0].animation.at("x").contains(toTime(1)),"move undo");editor381.redo();check(test.layers[0].animation.at("x").contains(moved.time),"move redo");
+ editor381.seek(toTime(3));check(!go->isEnabled(),"empty time cannot move stale selection");
  std::cout<<"PASS: editor objects, parameter controls, animation and right click operations\n";
 }

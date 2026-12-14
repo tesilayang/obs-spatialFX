@@ -214,7 +214,7 @@ struct PresetPanel::Impl {
    tell(summary);
  }
  void updatePreview(){
-  if(document.isEmpty()||!model||!q->previewDocument){tell(QStringLiteral("请先在镜头与动画页导入素材。"),true);return;}
+  if(document.isEmpty()||!model||!q->previewDocument){tell(QStringLiteral("请先在镜头与卡片页导入素材。"),true);return;}
    if(!session){baseline=*model;session=true;}else if(!baselineCurrent())return;StageModel snapshot=*baseline;
    Candidate selection{request(),depth->currentIndex(),id(depthA),id(depthB)};std::string error;ComposeFailure failure=ComposeFailure::Other;tailPreview=false;
    if(!compile(snapshot,selection,error,failure)){
@@ -307,7 +307,7 @@ struct PresetPanel::Impl {
   }
   QString instances;if(model)for(const auto&i:model->presetInstances)instances+=u(i.instanceId)+QChar(0x1f)+u(i.label)+QChar(0x1e);
   if(instances!=presetSignature){const auto selected=selectedApplied();QSignalBlocker block(applied);applied->clear();if(model)for(const auto&i:model->presetInstances){auto*item=new QListWidgetItem(u(i.label),applied);item->setData(Qt::UserRole,u(i.instanceId));if(u(i.instanceId)==selected)applied->setCurrentItem(item);}presetSignature=instances;}
-  ready();updateBakeCount();refreshing=false;if(document.isEmpty())tell(QStringLiteral("请先在镜头与动画页创建舞台。"));else if(!session&&status->text().isEmpty()&&!generate->isEnabled())tell(QStringLiteral("勾选参与运动或接收转场的素材，也可以只开启画面装饰。"));
+  ready();updateBakeCount();refreshing=false;if(document.isEmpty())tell(QStringLiteral("请先在镜头与卡片页创建舞台。"));else if(!session&&status->text().isEmpty()&&!generate->isEnabled())tell(QStringLiteral("勾选参与运动或接收转场的素材，也可以只开启画面装饰。"));
  }
 };
 

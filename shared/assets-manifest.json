@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "policy": "Reuse an existing local asset when path and sha256 match; download only when absent or invalid.",
+  "assets": [
+    {"id":"obs-runtime-33.0.1","path":"shared/runtime/obs33/bin/64bit/obs64.exe","sha256":"e5a7b88e8f3365a814e43c33c4b4ead7b275f45e58c4e4d2716a8523894c6e00","source":"Existing OBS Studio 33.0.1 portable QA runtime","license":"GPL-2.0-or-later"},
+    {"id":"cmake-4.4.5","path":"shared/toolchain/third_party/api-cmake-4.4.5-windows-x86_64.zip","sha256":"326c826486d46a23cf9d5a1c9ee3a567d427bdd02c4a34071937a2a675cff004","source":"Kitware CMake release","license":"BSD-3-Clause"},
+    {"id":"qt6-2025-07-11-x64","path":"shared/toolchain/third_party/api-windows-deps-qt6-2025-07-11-x64.zip","sha256":"0e76bf0555dd5382838850b748d3dcfab44a1e1058441309ab54e1a65b156d0a","source":"OBS project obs-deps","license":"See bundled notices"},
+    {"id":"ninja-1.13.1","path":"shared/toolchain/third_party/api-ninja-win.zip","sha256":"26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf","source":"Ninja release","license":"Apache-2.0"},
+    {"id":"obs-source-32.0.0","path":"shared/toolchain/third_party/obs-32.0.0.tar.gz","sha256":"6c73099d53aee7b57faa624431891901d9c84b2d93e284d27799fdc33868d113","source":"OBS Studio tag 32.0.0","license":"GPL-2.0-or-later"},
+    {"id":"moge-model","path":"shared/research/normal-compare/model.pt","sha256":"79a16621928c2bf0ed04659218c55c01075e950507f40bb3332fb4c873d3e1dc","source":"MoGe research workspace","license":"See source project license"},
+    {"id":"depth-anything-v2-small","path":"shared/research/normal-compare/depth_anything_v2_small.safetensors","sha256":"3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70","source":"Depth Anything V2 research workspace","license":"See source project license"}
+  ]
+}

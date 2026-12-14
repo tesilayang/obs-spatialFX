@@ -73,6 +73,7 @@ uniform float saturation;
 uniform float vignette;
 uniform float4 output_transform;
 uniform float widescreen_amount;
+uniform float4 camera_cover;
 sampler_state linear_sampler { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
 sampler_state point_sampler { Filter = Point; AddressU = Clamp; AddressV = Clamp; };
 struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
@@ -218,7 +219,7 @@ float4 PSDefault(VertData v) : TARGET {
         float4 result=image.Sample(linear_sampler,uv)*inside;
         float outside=step(output_transform.z*.5,abs(v.uv.y-.5));
         float4 bars=output_transform.w>.5?float4(0,0,0,0):float4(0,0,0,1);
-        return lerp(result,bars,outside*widescreen_amount)*opacity;
+        return lerp(lerp(result,bars,outside*widescreen_amount)*opacity,float4(camera_cover.rgb,1),camera_cover.a);
     }
     if(pass_mode==3){
         float2 p=(v.uv-.5)*2.0;float radius=length(p);

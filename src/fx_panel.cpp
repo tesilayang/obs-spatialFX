@@ -55,13 +55,33 @@ QIcon icon(int group){
  default:p.drawRect(4,7,20,15);p.drawLine(4,7,14,2);p.drawLine(24,7,14,2);for(int x:{9,14,19})p.drawPoint(x,14);break;
  }return QIcon(px);
 }
+QToolButton* cardHeader(QVBoxLayout*body,const QString&caption,const QString&name){
+ auto*head=new QHBoxLayout;auto*label=new QLabel(caption);label->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);head->addWidget(label,1);auto*remove=new QToolButton;remove->setText("×");remove->setObjectName(name);head->addWidget(remove);body->addLayout(head);return remove;
+}
+QToolButton* groupButton(int group,const QString&name,bool active){
+ const auto&metadata=fxGroups()[size_t(group-1)];
+ auto*b=new QToolButton;b->setObjectName(name);b->setIcon(icon(group));b->setIconSize(QSize(24,24));b->setCheckable(true);b->setChecked(active);b->setMinimumWidth(20);b->setMaximumWidth(34);b->setMinimumHeight(30);b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);b->setToolTip(QString::fromUtf8(metadata.name)+"\n"+QString::fromUtf8(metadata.help)+QString::fromUtf8("\n点击启用并保持展开；子功能分别勾选。"));b->setStyleSheet("QToolButton { border:0; border-radius:3px; padding:0; } QToolButton:hover { background:#50565c; } QToolButton:checked { background:#426c32; border:1px solid #a6d873; }");return b;
+}
+QVBoxLayout* effectSection(const QString&name,const QString&caption){
+ auto*panel=new QWidget;panel->setObjectName(name);panel->setProperty("fxSection",true);
+   panel->setStyleSheet("QWidget[fxSection=\"true\"] { border:1px solid #555b62; border-radius:3px; }");auto*options=new QVBoxLayout(panel);options->setContentsMargins(5,3,5,4);options->setSpacing(1);auto*title=new QLabel(caption);title->setStyleSheet("font-weight:600;");options->addWidget(title);return options;
+}
+QToolButton* effectSwitch(QHBoxLayout*row,QCheckBox*check,const QString&name){
+ check->setStyleSheet("QCheckBox { min-height:0; padding-top:0; padding-bottom:0; }");check->ensurePolished();check->setFixedHeight(std::max(17,check->fontMetrics().height()+2));row->addWidget(check,1);
+     auto*keys=new QToolButton;keys->setText(QString::fromUtf8("◆"));keys->setObjectName(name);keys->setToolTip(QString::fromUtf8("在时间轴中编辑此效果的关键帧。"));keys->setEnabled(check->isChecked());row->addWidget(keys);
+     return keys;
+}
+QFormLayout* parameterForm(QWidget*parameters){
+ auto*form=new QFormLayout(parameters);configureFxForm(form);form->setContentsMargins(5,0,0,2);form->setVerticalSpacing(1);form->setHorizontalSpacing(6);form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);form->setLabelAlignment(Qt::AlignVCenter|Qt::AlignLeft);
+     return form;
+}
 }
 FxPanel::FxPanel(StageModel*m,QWidget*p):QWidget(p),model(m){setObjectName("spatial.fx-panel34");
  auto*page=new QVBoxLayout(this);page->setContentsMargins(6,6,6,6);page->setSpacing(4);
  setStyleSheet("QWidget[fxParameters=\"true\"] QDoubleSpinBox, QWidget[fxParameters=\"true\"] QComboBox, QWidget[fxParameters=\"true\"] QPushButton { min-height:0; padding-top:0; padding-bottom:0; }");
  auto*help=new QLabel(QString::fromUtf8("\"受光与光效\"中的局部受光使用独立附加灯，与灯光页舞台灯分开控制。"));help->setObjectName("spatial.fx-help34");help->setWordWrap(true);help->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Minimum);page->addWidget(help);
  auto*row=new QHBoxLayout;
- auto*add=new QPushButton(QString::fromUtf8("导入图层"));add->setObjectName("spatial.fx-add34");
+ auto*add=new QPushButton(QString::fromUtf8("添加效果对象"));add->setObjectName("spatial.fx-add34");
  QPixmap plus(20,20);plus.fill(Qt::transparent);
  {QPainter painter(&plus);painter.setPen(QPen(add->palette().buttonText().color(),2));painter.drawLine(4,10,16,10);painter.drawLine(10,4,10,16);}
  add->setIcon(QIcon(plus));add->setIconSize(QSize(16,16));add->setToolTip(QString::fromUtf8("选择时间轴中的图层，为这个实例添加 FX。"));
@@ -94,20 +114,31 @@ GeneratorsPanel* FxPanel::makeGeneratorPanel(const std::string& owner,QWidget* p
 FxPanel::~FxPanel(){cancelColorEdit();}
 void FxPanel::cancelColorEdit(){if(colorDialog)colorDialog->reject();if(generators)generators->cancelColorEdit();for(auto& panel:layerGenerators)if(panel)panel->cancelColorEdit();if(cards)for(auto*dialog:cards->findChildren<QColorDialog*>())dialog->reject();}
 Layer*FxPanel::layer(const std::string&id){for(auto&l:model->layers)if(l.instanceId==id)return &l;return nullptr;}
-void FxPanel::setDocument(const QString&id){if(document!=id){++colorDocument;cancelColorEdit();document=id;stageAttached=false;generatorFold->setChecked(false);signature.clear();refresh(true);}}
-QString FxPanel::layoutSignature(const StageModel*source)const{const auto&state=source?*source:*model;QString next=document+"|";for(const auto&l:state.layers){next+=q(l.instanceId)+":"+q(l.label)+":"+QString::number(l.instanceNumber)+":"+QString::number(l.fx.attached)+":"+QString::number(l.locked)+"|";for(bool on:l.fx.groups)next+=QString::number(on);for(const auto&f:l.fx.effects)next+=q(f.instanceId)+":"+q(f.id)+":"+QString::number(f.enabled)+":"+QString::number(f.locked)+";";}next+=QString::number(state.widescreenEnabled);return next;}
+void FxPanel::setDocument(const QString&id){if(document!=id){++colorDocument;cancelColorEdit();document=id;generatorFold->setChecked(false);signature.clear();refresh(true);}}
+QString FxPanel::layoutSignature(const StageModel*source)const{const auto&state=source?*source:*model;QString next=document+"|";for(const auto&l:state.layers){next+=q(l.instanceId)+":"+q(l.label)+":"+QString::number(l.instanceNumber)+":"+QString::number(l.fx.attached)+":"+QString::number(l.locked)+"|";for(bool on:l.fx.groups)next+=QString::number(on);for(const auto&f:l.fx.effects)next+=q(f.instanceId)+":"+q(f.id)+":"+QString::number(f.enabled)+":"+QString::number(f.locked)+";";}next+="|stage:"+QString::number(state.hasWidescreen())+QString::number(state.widescreenGroup)+QString::number(state.widescreenEnabled)+QString::number(state.widescreenLocked);return next;}
 void FxPanel::refresh(bool force){const auto next=layoutSignature();if(force||next!=signature){signature=next;rebuild();}if(generators){generators->setFilter(searchText,enabledOnly);}for(auto& panel:layerGenerators)if(panel)panel->refresh();if(!colorDialog)for(const auto& update:valueRefreshers)update();}
 void FxPanel::apply(StageModel next){if(applyDocument)applyDocument(next);else{*model=std::move(next);if(changed)changed();}QPointer<FxPanel>self=this;QTimer::singleShot(0,this,[self]{if(self)self->refresh();});}
 void FxPanel::syncEvaluatedValues(){if(colorDialog)return;for(const auto&refresh:valueRefreshers)refresh();if(generators)generators->syncEvaluatedValues();for(auto& panel:layerGenerators)if(panel)panel->syncEvaluatedValues();}
-void FxPanel::addObject(){QMenu menu(this);for(const auto&l:model->layers)if(!l.fx.attached){auto*action=menu.addAction(q(layerDisplayName(l)));const auto id=l.instanceId;connect(action,&QAction::triggered,this,[this,id]{StageModel next=*model;for(auto&item:next.layers)if(item.instanceId==id)item.fx.attached=true;apply(std::move(next));});}menu.addSeparator();auto*stage=menu.addAction(QString::fromUtf8("舞台 · 转场与画幅"));connect(stage,&QAction::triggered,this,[this]{stageAttached=true;refresh(true);});auto*button=findChild<QPushButton*>("spatial.fx-add34");menu.exec(button->mapToGlobal(QPoint(0,button->height())));}
+void FxPanel::revealFraming(){
+ if(auto*search=findChild<QLineEdit*>("spatial.fx380.search"))search->clear();
+ if(auto*active=findChild<QCheckBox*>("spatial.fx380.enabled-only"))active->setChecked(false);
+ QTimer::singleShot(0,this,[this]{
+  if(!cards)return;
+  if(auto*group=cards->findChild<QToolButton*>("spatial.fx381.stage.group10")){
+   if(group->isEnabled())group->setChecked(true);
+   scroll->ensureWidgetVisible(group);group->setFocus();
+  }
+ });
+}
+void FxPanel::addObject(){QMenu menu(this);for(const auto&l:model->layers)if(!l.fx.attached){auto*action=menu.addAction(q(layerDisplayName(l)));const auto id=l.instanceId;connect(action,&QAction::triggered,this,[this,id]{StageModel next=*model;for(auto&item:next.layers)if(item.instanceId==id)item.fx.attached=true;apply(std::move(next));});}menu.addSeparator();auto*stage=menu.addAction(QString::fromUtf8("舞台 · 转场与画幅"));connect(stage,&QAction::triggered,this,[this]{if(model->hasWidescreen())return;StageModel next=*model;next.widescreenAttached=true;apply(std::move(next));});auto*button=findChild<QPushButton*>("spatial.fx-add34");stage->setEnabled(!model->hasWidescreen());menu.exec(button->mapToGlobal(QPoint(0,button->height())));}
 void FxPanel::rebuild(){
  const int position=scroll->verticalScrollBar()->value();
  std::map<QString,bool>folds;if(cards)for(auto*b:cards->findChildren<QToolButton*>())if(b->objectName().endsWith(".fold"))folds[b->objectName()]=b->isChecked();layerGenerators.clear();valueRefreshers.clear();if(cards){column->removeWidget(cards);cards->hide();cards->deleteLater();}cards=new QWidget;auto*list=new QVBoxLayout(cards);list->setContentsMargins(0,0,0,0);list->setSpacing(4);column->insertWidget(1,cards);
- for(const auto&entry:model->layers){if(!entry.fx.attached)continue;const auto id=entry.instanceId;auto*card=new QWidget;card->setObjectName(node(id,"card"));card->setProperty("fxCard",true);card->setStyleSheet("QWidget[fxCard=\"true\"] { border:1px solid #555b62; border-radius:3px; }");auto*body=new QVBoxLayout(card);body->setContentsMargins(7,5,7,6);body->setSpacing(4);list->addWidget(card);auto*head=new QHBoxLayout;auto*label=new QLabel(q(layerDisplayName(entry)));label->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);head->addWidget(label,1);auto*remove=new QToolButton;remove->setText("×");remove->setObjectName(node(id,"remove"));head->addWidget(remove);body->addLayout(head);connect(remove,&QToolButton::clicked,this,[this,id]{auto*l=layer(id);if(!l||l->locked)return;for(const auto&f:l->fx.effects){if(f.locked)return;for(const auto&track:f.animation)if(track.second.locked)return;}if(hasLockedLayerGenerators(*model,id))return;if(QMessageBox::question(this,QString::fromUtf8("移除素材 FX"),QString::fromUtf8("移除此素材的所有 FX 及其关键帧？"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;StageModel next=*model;for(auto&item:next.layers)if(item.instanceId==id)item.fx={};removeLayerGenerators(next,id);apply(std::move(next));});
+ auto styleCard=[](QWidget*item){item->setProperty("fxCard",true);item->setStyleSheet("QWidget[fxCard=\"true\"] { border:1px solid #555b62; border-radius:3px; }");};
+ for(const auto&entry:model->layers){if(!entry.fx.attached)continue;const auto id=entry.instanceId;auto*card=new QWidget;card->setObjectName(node(id,"card"));styleCard(card);auto*body=new QVBoxLayout(card);body->setContentsMargins(7,5,7,6);body->setSpacing(4);list->addWidget(card);auto*remove=cardHeader(body,q(layerDisplayName(entry)),node(id,"remove"));connect(remove,&QToolButton::clicked,this,[this,id]{auto*l=layer(id);if(!l||l->locked)return;for(const auto&f:l->fx.effects){if(f.locked)return;for(const auto&track:f.animation)if(track.second.locked)return;}if(hasLockedLayerGenerators(*model,id))return;if(QMessageBox::question(this,QString::fromUtf8("移除素材 FX"),QString::fromUtf8("移除此素材的所有 FX 及其关键帧？"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;StageModel next=*model;for(auto&item:next.layers)if(item.instanceId==id)item.fx={};removeLayerGenerators(next,id);apply(std::move(next));});
   auto*icons=new QHBoxLayout;icons->setSpacing(0);body->addLayout(icons);auto*details=new QWidget;auto*detailLayout=new QVBoxLayout(details);detailLayout->setContentsMargins(0,2,0,0);detailLayout->setSpacing(3);body->addWidget(details);auto panels=std::make_shared<std::array<QWidget*,10>>();
-  for(int group=1;group<=10;++group){const size_t index=size_t(group-1);const auto&metadata=fxGroups()[index];auto*b=new QToolButton;b->setObjectName(node(id,"group"+std::to_string(group)));b->setIcon(icon(group));b->setIconSize(QSize(24,24));b->setCheckable(true);b->setChecked(entry.fx.groups[index]);b->setMinimumWidth(20);b->setMaximumWidth(34);b->setMinimumHeight(30);b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);b->setToolTip(QString::fromUtf8(metadata.name)+"\n"+QString::fromUtf8(metadata.help)+QString::fromUtf8("\n点击启用并保持展开；子功能分别勾选。"));b->setStyleSheet("QToolButton { border:0; border-radius:3px; padding:0; } QToolButton:hover { background:#50565c; } QToolButton:checked { background:#426c32; border:1px solid #a6d873; }");icons->addWidget(b);
-   auto*panel=new QWidget;panel->setObjectName(node(id,"section"+std::to_string(group)));panel->setProperty("fxSection",true);
-   panel->setStyleSheet("QWidget[fxSection=\"true\"] { border:1px solid #555b62; border-radius:3px; }");auto*options=new QVBoxLayout(panel);options->setContentsMargins(5,3,5,4);options->setSpacing(1);auto*title=new QLabel(QString::fromUtf8(metadata.name));title->setStyleSheet("font-weight:600;");options->addWidget(title);detailLayout->addWidget(panel);panel->setVisible(entry.fx.groups[index]);(*panels)[index]=panel;
+  for(int group=1;group<=10;++group){const size_t index=size_t(group-1);const auto&metadata=fxGroups()[index];auto*b=groupButton(group,node(id,"group"+std::to_string(group)),entry.fx.groups[index]);icons->addWidget(b);
+   auto*options=effectSection(node(id,"section"+std::to_string(group)),QString::fromUtf8(metadata.name));auto*panel=options->parentWidget();detailLayout->addWidget(panel);panel->setVisible(entry.fx.groups[index]);(*panels)[index]=panel;
    if(group==8){auto* local=makeGeneratorPanel(id,panel);layerGenerators.push_back(local);options->addWidget(local);}
    // Keep the familiar direct checkbox + inline parameters. The family catalog
    // remains processing metadata; it no longer adds a UI navigation layer.
@@ -132,11 +163,10 @@ void FxPanel::rebuild(){
      auto*check=new QCheckBox(q(definition.name)+(instance?QString::fromUtf8(" · 实例 %1").arg(instance+1):QString()));
      check->setObjectName(node(id,instanceId+".enabled"));check->setProperty("fxProcessorId",q(effectId));check->setProperty("fxInstanceId",q(instanceId));check->setToolTip(q(definition.help));
      check->setChecked(existing&&existing->enabled);check->setEnabled(!entry.locked&&(!existing||!existing->locked));
-     check->setStyleSheet("QCheckBox { min-height:0; padding-top:0; padding-bottom:0; }");check->ensurePolished();check->setFixedHeight(std::max(17,check->fontMetrics().height()+2));row->addWidget(check,1);
-     auto*keys=new QToolButton;keys->setText(QString::fromUtf8("◆"));keys->setObjectName(node(id,instanceId+".animation"));keys->setToolTip(QString::fromUtf8("在时间轴中编辑此效果的关键帧。"));keys->setEnabled(check->isChecked());row->addWidget(keys);
+     auto*keys=effectSwitch(row,check,node(id,instanceId+".animation"));
      connect(keys,&QToolButton::clicked,this,[this,id,instanceId]{if(selectAnimation)selectAnimation({TimelineKind::Fx,instanceId,id});});effectLayout->addLayout(row);
      auto*parameters=new QWidget(effectBody);parameters->setProperty("fxParameters",true);parameters->setObjectName(node(id,instanceId+".parameters"));
-     auto*form=new QFormLayout(parameters);configureFxForm(form);form->setContentsMargins(5,0,0,2);form->setVerticalSpacing(1);form->setHorizontalSpacing(6);form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);form->setLabelAlignment(Qt::AlignVCenter|Qt::AlignLeft);
+     parameterForm(parameters);
      parameters->setVisible(check->isChecked());parameters->setEnabled(!entry.locked&&(!existing||!existing->locked));effectLayout->addWidget(parameters);
      if(check->isChecked())buildParameters(id,instanceId,parameters);
      connect(check,&QCheckBox::toggled,this,[this,id,instanceId,effectId,parameters,keys,check](bool on){
@@ -169,8 +199,42 @@ void FxPanel::rebuild(){
   }
   for(int group:entry.fx.groupOrder)if(group>=1&&group<=10&&entry.fx.groups[size_t(group-1)]){auto*w=(*panels)[size_t(group-1)];detailLayout->removeWidget(w);detailLayout->addWidget(w);}
  }
- if(stageAttached||model->widescreenEnabled){auto*global=new QWidget;global->setObjectName("spatial.fx380.global");auto*layout=new QVBoxLayout(global);layout->setContentsMargins(7,4,7,4);list->addWidget(global);
-  if(stageAttached||model->widescreenEnabled){auto*fold=new QToolButton;fold->setObjectName("spatial.fx380.stage.fold");fold->setText(QString::fromUtf8("转场与画幅 · 舞台"));fold->setCheckable(true);fold->setChecked(folds.count(fold->objectName())?folds[fold->objectName()]:true);layout->addWidget(fold);auto*body=new QWidget(global);auto*form=new QFormLayout(body);configureFxForm(form);form->setContentsMargins(0,0,0,0);body->setVisible(fold->isChecked());layout->addWidget(body);connect(fold,&QToolButton::toggled,body,&QWidget::setVisible);auto*enabled=new QCheckBox(QString::fromUtf8("21:9 黑边"));enabled->setObjectName("spatial.fx380.widescreen.enabled");enabled->setChecked(model->widescreenEnabled);enabled->setEnabled(!model->compositeLocked);form->addRow(enabled);connect(enabled,&QCheckBox::toggled,this,[this](bool on){if(model->compositeLocked)return;StageModel next=*model;next.widescreenEnabled=on;signature=layoutSignature(&next);if(applyDocument)applyDocument(next);else{*model=std::move(next);if(changed)changed();}});auto*n=new QDoubleSpinBox;n->setObjectName("spatial.fx380.widescreen.progress");n->setRange(0,1);n->setDecimals(2);n->setSingleStep(.01);n->setFixedHeight(22);n->setValue(model->widescreenProgress);auto*slider=new NumericSlider(n,false);slider->setFixedHeight(22);slider->setEnabled(!model->compositeLocked);form->addRow(QString::fromUtf8("黑边切入"),slider);compactFxNumber(slider,n);connect(n,&QDoubleSpinBox::valueChanged,this,[this](double value){if(editStageParameter)editStageParameter("widescreenProgress",value);else{std::string error;if(writeAnimatedValue(*model,-2,"widescreenProgress",value,error)&&changed)changed();}syncEvaluatedValues();});valueRefreshers.push_back([this,n=QPointer<QDoubleSpinBox>(n),slider=QPointer<NumericSlider>(slider)]{if(n){QSignalBlocker block(n);n->setValue(evaluatedValue(*model,-2,"widescreenProgress",toTime(model->timelinePosition),model->playing||model->timelinePreview));if(slider)slider->refresh();}});}
+ if(model->hasWidescreen()){auto*global=new QWidget;global->setObjectName("spatial.fx380.global");styleCard(global);auto*layout=new QVBoxLayout(global);layout->setContentsMargins(7,5,7,6);layout->setSpacing(4);list->addWidget(global);
+  auto*remove=cardHeader(layout,QString::fromUtf8("舞台"),"spatial.fx381.stage.remove");
+  remove->setToolTip(QString::fromUtf8("移除舞台黑边和对应的关键帧"));
+  remove->setEnabled(!model->widescreenLocked);
+  connect(remove,&QToolButton::clicked,this,[this]{
+   const auto scene=document;
+   if(QMessageBox::question(this,QString::fromUtf8("移除舞台黑边"),QString::fromUtf8("移除 21:9 黑边及其关键帧？"),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes||document!=scene)return;
+   StageModel next=*model;
+   if(!removeWidescreen(next)){QMessageBox::information(this,QString::fromUtf8("无法移除"),QString::fromUtf8("请先解锁黑边对象和参数轨。"));return;}
+   apply(std::move(next));
+  });
+  auto*group=groupButton(10,"spatial.fx381.stage.group10",model->widescreenGroup);
+  group->setEnabled(!model->widescreenLocked);layout->addWidget(group,0,Qt::AlignLeft);
+  auto*options=effectSection("spatial.fx381.stage.section10",QString::fromUtf8(fxGroups()[9].name));
+  auto*section=options->parentWidget();layout->addWidget(section);section->setVisible(group->isChecked());
+  auto*entry=new QWidget;auto*effectLayout=new QVBoxLayout(entry);effectLayout->setContentsMargins(0,0,0,0);effectLayout->setSpacing(1);options->addWidget(entry);
+  const auto keywords=QString::fromUtf8("舞台 转场与画幅 21:9 黑边 切入");
+  entry->setVisible((!enabledOnly||model->widescreenEnabled)&&keywords.contains(searchText,Qt::CaseInsensitive));
+  auto*row=new QHBoxLayout;row->setSpacing(3);effectLayout->addLayout(row);
+  auto*enabled=new QCheckBox(QString::fromUtf8("21:9 黑边"));enabled->setObjectName("spatial.fx380.widescreen.enabled");
+  enabled->setChecked(model->widescreenEnabled);enabled->setEnabled(!model->widescreenLocked);
+  auto*keys=effectSwitch(row,enabled,"spatial.fx381.widescreen.animation");
+  connect(keys,&QToolButton::clicked,this,[this]{if(selectAnimation)selectAnimation({TimelineKind::Widescreen,"widescreen",{}});});
+  auto*body=new QWidget;body->setProperty("fxParameters",true);body->setVisible(enabled->isChecked());
+  auto*form=parameterForm(body);effectLayout->addWidget(body);
+  connect(group,&QToolButton::toggled,this,[this,section](bool on){
+   if(model->widescreenLocked)return;
+   StageModel next=*model;next.widescreenGroup=on;signature=layoutSignature(&next);
+   section->setVisible(on);apply(std::move(next));
+  });
+  connect(enabled,&QCheckBox::toggled,this,[this,body,keys,entry](bool on){
+   if(model->widescreenLocked)return;
+   StageModel next=*model;next.widescreenAttached=true;next.widescreenEnabled=on;signature=layoutSignature(&next);
+   keys->setEnabled(on);body->setVisible(on);entry->setVisible(on||!enabledOnly);apply(std::move(next));
+  });
+  auto*n=new QDoubleSpinBox;n->setObjectName("spatial.fx380.widescreen.progress");n->setRange(0,1);n->setDecimals(2);n->setSingleStep(.01);n->setFixedHeight(22);n->setValue(model->widescreenProgress);auto*slider=new NumericSlider(n,false);slider->setFixedHeight(22);slider->setEnabled(!model->widescreenLocked);form->addRow(QString::fromUtf8("黑边切入"),slider);compactFxNumber(slider,n);connect(n,&QDoubleSpinBox::valueChanged,this,[this](double value){if(editStageParameter)editStageParameter("widescreenProgress",value);else{std::string error;if(writeAnimatedValue(*model,widescreenHandle,"widescreenProgress",value,error)&&changed)changed();}syncEvaluatedValues();});valueRefreshers.push_back([this,n=QPointer<QDoubleSpinBox>(n),slider=QPointer<NumericSlider>(slider)]{if(n){QSignalBlocker block(n);n->setValue(evaluatedValue(*model,widescreenHandle,"widescreenProgress",toTime(model->timelinePosition),model->playing||model->timelinePreview));if(slider)slider->refresh();}});
  }
  for(auto*b:cards->findChildren<QToolButton*>())if(auto it=folds.find(b->objectName());it!=folds.end())b->setChecked(it->second);QPointer<QWidget>currentCards=cards;QTimer::singleShot(0,this,[this,position,currentCards]{if(scroll&&currentCards==cards){column->activate();scroll->verticalScrollBar()->setValue(position);}});installHoverHelp(cards);
 }

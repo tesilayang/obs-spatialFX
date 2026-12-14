@@ -1,4 +1,6 @@
-param([ValidateSet(32,33)][int]$Major=33,[string]$Scenario='v33',[string]$Output='work/v3.3/installed33',[switch]$Wait)
+param([ValidateSet(33)][int]$Major=33,[string]$Scenario='v33',[string]$Output,[switch]$Wait)
+throw 'BLOCKED: historical installed QA is disabled. See BUILDING.md; never substitute developer QA.'
+# Historical reference only.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 function Write-Provenance($obs,$paths){
@@ -16,7 +18,7 @@ function Write-Provenance($obs,$paths){
  @{LoadedPaths=$paths;LoadedModules=$loaded;ShaderAssets=$assets;Major=$Major;Scenario=$Scenario;Pid=$obs.Id;InstalledHash=$installed}|ConvertTo-Json -Depth 5|Set-Content (Join-Path $env:SPATIAL_QA_OUTPUT 'installed-path.json') -Encoding UTF8
 }
 if(Get-Process obs64 -ErrorAction SilentlyContinue){throw 'Existing OBS must finish; no process will be terminated.'}
-$runtime=Join-Path $root ('runtime/obs'+$Major)
+$runtime=Join-Path $root ('shared/runtime/obs'+$Major)
 $driver=if($Major -eq 33){Join-Path $runtime 'plugins/spatial-qa-driver/spatial-qa-driver.dll'}else{Join-Path $runtime 'obs-plugins/64bit/spatial-qa-driver.dll'}
 New-Item (Split-Path $driver -Parent) -ItemType Directory -Force|Out-Null
 Copy-Item (Join-Path $root 'build/spatial-qa-driver.dll') $driver -Force

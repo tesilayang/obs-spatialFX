@@ -1,6 +1,8 @@
 """Verify actual v3.7.0 installer payload and package matching source/evidence."""
 import argparse,ctypes,hashlib,json,re,shutil,struct,subprocess,zipfile
 from pathlib import Path
+if __name__ == '__main__':
+    raise SystemExit('BLOCKED: historical entry point. See BUILDING.md for current delivery gates.')
 ROOT=Path(__file__).resolve().parents[1]
 TASK=ROOT/'work/v3.7.0';DIST=ROOT/'dist/v3.7.0'
 def sha(data):return hashlib.sha256(data).hexdigest().upper()

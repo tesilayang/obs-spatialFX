@@ -15,7 +15,7 @@
 
 ## 分工与执行
 
-1. 保存当前源码与隔离 OBS 配置基线：`work/v3.6.3/baseline-source.zip`、`baseline-config/`，153 个配置文件哈希。
+1. 保存当前源码与隔离 OBS 配置基线：`archive/versions/v3.6.3/evidence/` 中的源码快照；与 v3.6 系列完全一致的 OBS 配置基线集中保存在 `archive/versions/v3.6/evidence/v3.6/baseline-config/`，SHA256 对照见 `archive/snapshot-deduplication-manifest.json`。
 2. 装饰组合器与面板追加分别补专项失败测试，根任务串行执行共享构建。
 3. 实现后编译插件、QA 驱动、安装器，运行 presets、composer、preset-panel 三项专项测试。
 4. 安装最终载荷，在隔离 OBS 33.0.1 验证图形、追加、撤销、保存重启及关联性能。

@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import zipfile
 from pathlib import Path
+if __name__ == '__main__':
+    raise SystemExit('BLOCKED: historical entry point. See BUILDING.md for current delivery gates.')
 
 from package_v370 import digest, read, resources
 

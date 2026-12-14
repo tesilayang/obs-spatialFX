@@ -23,6 +23,7 @@ public:
  void syncEvaluatedValues();
  void cancelColorEdit();
  void refresh(bool force=false);
+ void revealFraming();
  void setDocument(const QString&);
 private:
  spatial::StageModel*model;QVBoxLayout*column;QWidget*cards=nullptr;QString signature,document;
@@ -34,7 +35,6 @@ private:
  GeneratorsPanel* makeGeneratorPanel(const std::string& owner,QWidget* parent);
  QToolButton*generatorFold;
  QScrollArea*scroll;
- bool stageAttached=false;
  QString searchText;bool enabledOnly=false;
  spatial::Layer*layer(const std::string&);
  QString layoutSignature(const spatial::StageModel* = nullptr) const;

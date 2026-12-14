@@ -13,6 +13,7 @@
 #include <QScrollBar>
 #include <QToolButton>
 #include <QEventLoop>
+#include <QWindow>
 #include <cstdio>
 #include <stdexcept>
 #include <windows.h>
@@ -101,14 +102,33 @@ void gradientAndStageTest(){
  spatial::StageModel model;spatial::Layer layer;layer.instanceId="gradient-owner";layer.fx.attached=true;const auto identity=spatial::addFxInstance(layer.fx,"FX12.9");model.layers.push_back(layer);model.widescreenEnabled=true;auto fire=spatial::makeGenerator(spatial::GeneratorType::Fire);model.generators.push_back(fire);FxPanel panel(&model);panel.changed=[&panel]{panel.refresh();};panel.show();pump();
  auto*editor=dynamic_cast<spatial::GradientEditor*>(panel.findChild<QWidget*>("spatial.fx34.gradient-owner."+q(identity)+".gradient"));check(editor,"gradient-capable FX share the stop editor");auto*position=editor->findChild<QDoubleSpinBox*>("spatial.gradient.position");position->setValue(25);pump();auto*fx=spatial::findFx(model.layers[0].fx,identity);check(fx&&std::abs(fx->gradient.stops[0].position-.25)<1e-8,"gradient position control edits the stable stop identity");
  const auto original=fx->gradient;auto*choose=editor->findChild<QPushButton*>("spatial.gradient.choose");choose->click();pump();auto*dialog=editor->findChild<QColorDialog*>();check(dialog,"gradient colors use a real preview dialog");dialog->setCurrentColor(QColor("#57c2aa"));pump();fx=spatial::findFx(model.layers[0].fx,identity);check(fx->gradient!=original,"gradient color dialog previews the changed palette");panel.syncEvaluatedValues();check(editor->isEditing(),"evaluated refresh preserves active gradient preview");dialog->reject();pump();fx=spatial::findFx(model.layers[0].fx,identity);check(fx->gradient==original,"cancelling gradient color restores the full palette");
+ auto*group=panel.findChild<QToolButton*>("spatial.fx381.stage.group10");
+ auto*shortcut=panel.findChild<QToolButton*>("spatial.fx381.widescreen.animation");
+ auto*enable=panel.findChild<QCheckBox*>("spatial.fx380.widescreen.enabled");
+ check(group&&shortcut&&enable&&!group->icon().isNull(),"stage uses FX group, checkbox and shortcut");
+ group->click();pump();check(!model.widescreenActive()&&model.widescreenEnabled&&!enable->isVisible(),"stage group pauses without clearing check");
+ group->click();pump();check(model.widescreenActive()&&enable->isVisible(),"stage group restores bars");
  auto*progress=panel.findChild<QDoubleSpinBox*>("spatial.fx380.widescreen.progress");check(progress,"stage widescreen exposes one global animated progress control");progress->setValue(.35);pump();check(std::abs(model.widescreenProgress-.35)<1e-8,"widescreen progress changes geometric cut-in value");check(panel.findChildren<QWidget*>("spatial.generators380").size()==1,"generators are managed once per stage");panel.findChild<QToolButton*>("spatial.fx380.generator.fold")->click();pump();auto*fireEnabled=panel.findChild<QCheckBox*>("spatial.generator380."+q(fire.id)+".enabled");check(fireEnabled&&!fireEnabled->isChecked(),"new independent fire is disabled by default");fireEnabled->click();pump();check(model.generators[0].enabled,"independent generator can be enabled from the FX page");
  bool previewActive=false;panel.previewDocument=[&](const spatial::StageModel&){previewActive=true;};panel.cancelPreview=[&](const spatial::StageModel&){previewActive=false;};panel.applyDocument=[&](const spatial::StageModel&next){check(!previewActive,"accepting generator color closes its stage preview before committing");model=next;};auto*fireColor=panel.findChild<QPushButton*>("spatial.generator380."+q(fire.id)+".color");fireColor->click();pump();dialog=panel.findChild<QColorDialog*>();check(dialog,"independent generator exposes a color preview dialog");dialog->setCurrentColor(QColor("#2a90b8"));pump();check(previewActive,"independent generator previews its changed color");dialog->accept();pump();check(std::abs(model.generators[0].color.x-42.0/255)<1e-5&&!previewActive,"accepted generator color persists after preview teardown");
 }
 void hoverTest(){
- QWidget root;root.setGeometry(100,100,620,420);QToolButton button(&root);button.setGeometry(500,350,100,35);button.setToolTip("One second help: bounded to this OBS window.");installHoverHelp(&root);installHoverHelp(&root);root.show();root.activateWindow();pump();QCursor::setPos(button.mapToGlobal(button.rect().center()));QEvent enter(QEvent::Enter);QApplication::sendEvent(&button,&enter);pump(1150);
+ check(QGuiApplication::platformName()=="minimal","hover test requires isolated Qt minimal backend");
+ QWidget root;root.resize(620,420);QToolButton button(&root);button.setGeometry(500,350,100,35);
+ button.setToolTip("One second help: bounded to this OBS window.");
+ static QPoint pointer;
+ auto *controller=new HoverHelp(qApp,[](){return pointer;});
+ installHoverHelp(&root);installHoverHelp(&root);root.show();pump();
+ pointer=button.mapToGlobal(button.rect().center());
+ check(root.isActiveWindow()&&button.isVisible(),"virtual window is active");
+ QEvent enter(QEvent::Enter);QApplication::sendEvent(&button,&enter);pump(1150);
+ check(controller->property("firedAfterMs").toLongLong()>=1000,"one-second hover threshold");
  bool native=false;for(auto*w:QApplication::topLevelWidgets())if(w->isVisible()&&w->windowType()==Qt::ToolTip){native=true;std::fprintf(stderr,"native tooltip rect=%d,%d %dx%d\n",w->x(),w->y(),w->width(),w->height());}
  check(!native,"hover help creates no native tooltip/fade surface");
  auto*bubble=root.findChild<QLabel*>("spatial.hover-bubble");check(bubble&&bubble->isVisible(),"one-second help remains available");check(root.rect().contains(bubble->geometry()),"help stays inside owning window bounds");
+ pointer=root.mapToGlobal(QPoint(1,1));QEvent leave(QEvent::Leave);QApplication::sendEvent(&button,&leave);
+ check(!bubble->isVisible(),"leaving the button dismisses help");
+ pointer=button.mapToGlobal(button.rect().center());QApplication::sendEvent(&button,&enter);pump(1150);
+ check(bubble->isVisible(),"hover can be restarted");
  QEvent deactivate(QEvent::ApplicationDeactivate);QApplication::sendEvent(qApp,&deactivate);pump();check(!bubble->isVisible(),"switching applications dismisses help");
  QApplication::sendEvent(&button,&enter);QApplication::sendEvent(qApp,&deactivate);pump(1150);check(!bubble->isVisible(),"pending help is cancelled when application deactivates");
 }

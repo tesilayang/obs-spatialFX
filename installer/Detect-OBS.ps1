@@ -21,7 +21,7 @@ foreach($drive in Get-PSDrive -PSProvider FileSystem){
         Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | Where-Object Name -Like '*obs*' | ForEach-Object {Add-Root $_.FullName}
     }
 }
-Add-Root (Join-Path $PSScriptRoot '..\runtime\obs32')
+Add-Root (Join-Path $PSScriptRoot '..\shared\runtime\obs33')
 foreach($root in $roots){
     $version=[Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $root 'bin\64bit\obs64.exe')).FileVersion
     $supported=$version -match '^(\d+)\.' -and [int]$Matches[1] -ge 32

@@ -29,6 +29,7 @@ void writeVec(obs_data_t *d,const std::string &prefix,Vec3 p){
 Camera readCamera(obs_data_t *d){Camera c;c.position=readVec(d,"camera_",c.position);c.rotation=readVec(d,"camera_r",c.rotation);c.fov=number(d,"camera_fov",c.fov,10,140);return c;}
 void writeCamera(obs_data_t *d,const Camera &c){writeVec(d,"camera_",c.position);writeVec(d,"camera_r",c.rotation);obs_data_set_double(d,"camera_fov",c.fov);}
 }
+#include "camera_program_io.inc"
 bool lightMatchesLayer(const Light&light,const Layer&layer,bool receiver){
     if(receiver&&!light.receiverInstances.empty())return std::find(light.receiverInstances.begin(),light.receiverInstances.end(),layer.instanceId)!=light.receiverInstances.end();
     const auto&uuid=receiver?light.receiverUuid:light.bindUuid;const auto&scene=receiver?light.receiverSceneUuid:light.bindSceneUuid;const auto item=receiver?light.receiverItemId:light.bindItemId;
@@ -52,6 +53,8 @@ StageModel readModel(obs_data_t *d){
     m.generators=readGenerators(d);m.widescreenEnabled=boolean(d,"widescreen_enabled",false);m.widescreenProgress=number(d,"widescreen_progress",1,0,1);
     if(migrated)m.migrationNotice="已升级到 v3.8.0；移除旧聚光灯FX与雨窗水滴，世界坐标与动画保留。";
     m.width=uint32_t(number(d,"width",m.width,16,8192));m.height=uint32_t(number(d,"height",m.height,16,8192));
+    readProgram(d,m.program,m.migrationNotice);
+    m.flatImport=boolean(d,"flat_import",false);
     m.camera=readCamera(d);
     m.target=readVec(d,"camera_target_",{});m.lookAtTarget=boolean(d,"camera_look_at",false);m.preview=boolean(d,"preview",true);
     m.animationSpeed=number(d,"animation_speed",1,.05,10);m.animationDuration=number(d,"animation_duration",6,0,9e12);
@@ -123,6 +126,12 @@ StageModel readModel(obs_data_t *d){
     }),m.generators.end());
     m.mediaUuid=obs_data_get_string(d,"media_uuid");m.mediaLinked=boolean(d,"media_linked",false);m.mediaOffset=number(d,"media_offset",0,-100000,100000);m.cameraAnimation=readParameterAnimation(d);m.cameraOrbit=readOrbit(d);m.cameraLocked=boolean(d,"animation_locked",false);
     auto*composite=obs_data_get_obj(d,"composite");m.compositeAnimation=readParameterAnimation(composite);m.compositeLocked=boolean(composite,"animation_locked",false);m.outputScaleX=number(composite,"sx",1,-100,100);m.outputScaleY=number(composite,"sy",1,-100,100);m.outputOpacity=number(composite,"opacity",1,0,1);obs_data_release(composite);
+    m.widescreenGroup=boolean(d,"widescreen_group",true);
+    m.widescreenAttached=boolean(d,"widescreen_attached",m.widescreenEnabled);
+    m.widescreenLocked=boolean(d,"widescreen_locked",m.compositeLocked&&m.widescreenAttached);
+    if(auto key=m.compositeAnimation.extract("widescreenProgress");!key.empty()){
+        m.widescreenAttached=true;m.widescreenAnimation.insert(std::move(key));
+    }
     m.autoKey=boolean(d,"auto_key",false);m.keyPositionsLocked=boolean(d,"key_positions_locked",false);
     if(has(d,"timeline_position_us")){try{m.timelinePosition=toSeconds(std::max(int64_t(0),std::stoll(obs_data_get_string(d,"timeline_position_us"))));}catch(...){}}
     presets::readPresets(m,d);
@@ -163,18 +172,32 @@ StageModel readModel(obs_data_t *d){
       }
     }
     m.animationDuration=toSeconds(contentEnd(m));
+    // Preserve an old short camera move over the entire original stage. Do not
+    // turn a static scene into a timed show or change the flat-import policy.
+    if(!has(d,"camera_program")&&obs_data_has_user_value(d,"schema_version")){
+        auto&p=m.program;p.shots.front().cycle=0;
+        const auto originalEnd=contentEnd(m);
+        if(lastTime(m.cameraAnimation)>0&&originalEnd>=1000&&originalEnd<=86400000000LL){
+            p.legacyTrack=p.place({1,0,originalEnd});p.cursor=std::min(originalEnd,toTime(m.timelinePosition));
+            p.playing=m.playing;m.animationDuration=toSeconds(contentEnd(m));
+        }
+        m.migrationNotice+=" 已保留原单机位构图和空间层序。建议另存为 v3.9.0 工程。";
+    }
+    if(m.flatImport)m.syncRowPriorities();
     return m;
 }
 void writeModel(const StageModel &input,obs_data_t *d){
     const StageModel &m=input;
+    writeProgram(d,m.program);
+    obs_data_set_bool(d,"flat_import",m.flatImport);
     presets::writePresets(m,d);
     for(const char *name:{"legacy_playback_end","use_legacy_playback_range","keyframes","legacy_motion_backup","motion_migration_error","motion_migration_failed","perspective"})obs_data_erase(d,name);
     if(m.documentError.empty())obs_data_erase(d,"document_error");else obs_data_set_string(d,"document_error",m.documentError.c_str());
     obs_data_set_bool(d,"auto_key",m.autoKey);obs_data_set_bool(d,"key_positions_locked",m.keyPositionsLocked);
-    writeGenerators(d,m.generators);obs_data_set_bool(d,"widescreen_enabled",m.widescreenEnabled);obs_data_set_double(d,"widescreen_progress",m.widescreenProgress);
+    writeGenerators(d,m.generators);obs_data_set_bool(d,"widescreen_group",m.widescreenGroup);obs_data_set_bool(d,"widescreen_attached",m.hasWidescreen());obs_data_set_bool(d,"widescreen_locked",m.widescreenLocked);obs_data_set_bool(d,"widescreen_enabled",m.widescreenEnabled);obs_data_set_double(d,"widescreen_progress",m.widescreenProgress);
     obs_data_set_string(d,"media_uuid",m.mediaUuid.c_str());obs_data_set_bool(d,"media_linked",m.mediaLinked);obs_data_set_double(d,"media_offset",m.mediaOffset);obs_data_set_int(d,"schema_version",8);obs_data_set_bool(d,"fx_enabled",m.fx.enabled);
     writeParameterAnimation(d,m.cameraAnimation);writeOrbit(d,m.cameraOrbit);obs_data_set_bool(d,"animation_locked",m.cameraLocked);
-    auto*composite=obs_data_create();writeParameterAnimation(composite,m.compositeAnimation);obs_data_set_bool(composite,"animation_locked",m.compositeLocked);obs_data_set_double(composite,"sx",m.outputScaleX);obs_data_set_double(composite,"sy",m.outputScaleY);obs_data_set_double(composite,"opacity",m.outputOpacity);obs_data_set_obj(d,"composite",composite);obs_data_release(composite);
+    auto*composite=obs_data_create();auto tracks=m.compositeAnimation;tracks.insert(m.widescreenAnimation.begin(),m.widescreenAnimation.end());writeParameterAnimation(composite,tracks);obs_data_set_bool(composite,"animation_locked",m.compositeLocked);obs_data_set_double(composite,"sx",m.outputScaleX);obs_data_set_double(composite,"sy",m.outputScaleY);obs_data_set_double(composite,"opacity",m.outputOpacity);obs_data_set_obj(d,"composite",composite);obs_data_release(composite);
     obs_data_set_string(d,"timeline_position_us",std::to_string(toTime(m.timelinePosition)).c_str());obs_data_set_double(d,"timeline_position",m.timelinePosition);obs_data_set_bool(d,"timeline_preview",m.timelinePreview);
     obs_data_set_double(d,"light_rim_width",m.light.rimWidth);obs_data_set_double(d,"light_rim_softness",m.light.rimSoftness);
     writeVec(d,"camera_target_",m.target);obs_data_set_bool(d,"camera_look_at",m.lookAtTarget);obs_data_set_bool(d,"preview",m.preview);
@@ -196,11 +219,11 @@ void writeModel(const StageModel &input,obs_data_t *d){
     obs_data_set_double(d,"shadow_red",m.light.shadowColor.x);obs_data_set_double(d,"shadow_green",m.light.shadowColor.y);obs_data_set_double(d,"shadow_blue",m.light.shadowColor.z);
     obs_data_set_double(d,"fx_exposure",m.fx.exposure);obs_data_set_double(d,"fx_saturation",m.fx.saturation);obs_data_set_double(d,"fx_vignette",m.fx.vignette);
     auto *layers=obs_data_array_create();
-    for(const auto &l:m.layers){auto *item=obs_data_create();obs_data_set_string(item,"uuid",l.sourceUuid.c_str());obs_data_set_string(item,"scene_uuid",l.sceneUuid.c_str());obs_data_set_string(item,"label",l.label.c_str());obs_data_set_int(item,"item_id",l.itemId);writeVec(item,"",l.plane.position);writeVec(item,"r",l.plane.rotation);obs_data_set_double(item,"sx",l.plane.scaleX);obs_data_set_double(item,"sy",l.plane.scaleY);obs_data_set_double(item,"opacity",l.opacity);obs_data_set_bool(item,"visible",l.visible);obs_data_set_bool(item,"original_visible",l.originalVisible);obs_data_set_bool(item,"enabled",l.enabled);obs_data_set_bool(item,"receive_light",l.receiveLight);obs_data_set_bool(item,"cast_shadow",l.castShadow);obs_data_set_bool(item,"receive_shadow",l.receiveShadow);obs_data_set_bool(item,"rim_light",l.rimLight);
+    for(size_t row=0;row<m.layers.size();++row){const auto &l=m.layers[row];auto *item=obs_data_create();obs_data_set_string(item,"uuid",l.sourceUuid.c_str());obs_data_set_string(item,"scene_uuid",l.sceneUuid.c_str());obs_data_set_string(item,"label",l.label.c_str());obs_data_set_int(item,"item_id",l.itemId);writeVec(item,"",l.plane.position);writeVec(item,"r",l.plane.rotation);obs_data_set_double(item,"sx",l.plane.scaleX);obs_data_set_double(item,"sy",l.plane.scaleY);obs_data_set_double(item,"opacity",l.opacity);obs_data_set_bool(item,"visible",l.visible);obs_data_set_bool(item,"original_visible",l.originalVisible);obs_data_set_bool(item,"enabled",l.enabled);obs_data_set_bool(item,"receive_light",l.receiveLight);obs_data_set_bool(item,"cast_shadow",l.castShadow);obs_data_set_bool(item,"receive_shadow",l.receiveShadow);obs_data_set_bool(item,"rim_light",l.rimLight);
         obs_data_set_bool(item,"material_enabled",l.material.enabled);obs_data_set_bool(item,"material_invert",l.material.invert);obs_data_set_double(item,"material_strength",l.material.strength);obs_data_set_double(item,"material_detail",l.material.detail);obs_data_set_double(item,"material_smoothing",l.material.smoothing);obs_data_set_double(item,"material_roughness",l.material.roughness);obs_data_set_double(item,"material_specular",l.material.specular);obs_data_set_double(item,"material_contour",l.material.contour);obs_data_set_double(item,"material_luminance",l.material.luminance);
         const auto&a=l.assembly;obs_data_set_int(item,"surface_role",int(a.role));obs_data_set_string(item,"parent_instance_id",a.parentInstanceId.c_str());obs_data_set_bool(item,"maintain_connection",a.maintainConnection);obs_data_set_bool(item,"cover_texture",a.coverTexture);obs_data_set_double(item,"anchor_u",a.anchorU);obs_data_set_double(item,"anchor_v",a.anchorV);obs_data_set_double(item,"assembly_depth",a.depth);obs_data_set_double(item,"world_width",a.worldWidth);obs_data_set_double(item,"world_height",a.worldHeight);obs_data_set_string(item,"animation_space",a.role==SurfaceRole::Insert&&!a.parentInstanceId.empty()?"floor_local":"world");
         obs_data_set_bool(item,"camera_facing",a.facing.enabled);obs_data_set_bool(item,"facing_pitch",a.facing.pitch);obs_data_set_bool(item,"facing_yaw",a.facing.yaw);obs_data_set_bool(item,"facing_roll",a.facing.roll);
-        obs_data_set_double(item,"focus_blur",l.focusBlur);obs_data_set_int(item,"depth_order",l.depthOrder);obs_data_set_int(item,"crop_left",l.cropLeft);obs_data_set_int(item,"crop_right",l.cropRight);obs_data_set_int(item,"crop_top",l.cropTop);obs_data_set_int(item,"crop_bottom",l.cropBottom);
+        obs_data_set_double(item,"focus_blur",l.focusBlur);obs_data_set_int(item,"depth_order",m.flatImport?m.rowPriority(row):l.depthOrder);obs_data_set_int(item,"crop_left",l.cropLeft);obs_data_set_int(item,"crop_right",l.cropRight);obs_data_set_int(item,"crop_top",l.cropTop);obs_data_set_int(item,"crop_bottom",l.cropBottom);
         obs_data_set_double(item,"bounds_width",l.boundsWidth);obs_data_set_double(item,"bounds_height",l.boundsHeight);obs_data_set_int(item,"bounds_type",l.boundsType);
         obs_data_set_bool(item,"follow_source_size",l.followSourceSize);obs_data_set_double(item,"import_width",l.importWidth);obs_data_set_double(item,"import_height",l.importHeight);obs_data_set_double(item,"source_sx",l.importTransform.scaleX);obs_data_set_double(item,"source_sy",l.importTransform.scaleY);obs_data_set_int(item,"source_alignment",l.importTransform.alignment);obs_data_set_int(item,"bounds_alignment",l.importTransform.boundsAlignment);obs_data_set_bool(item,"crop_to_bounds",l.importTransform.cropToBounds);
         obs_data_set_bool(item,"has_default",l.hasDefault);writeVec(item,"default_",l.defaultPlane.position);writeVec(item,"default_r",l.defaultPlane.rotation);obs_data_set_double(item,"default_sx",l.defaultPlane.scaleX);obs_data_set_double(item,"default_sy",l.defaultPlane.scaleY);

@@ -1,7 +1,7 @@
 """Read MSI tables and extract verified cabinets without Windows Installer service."""
 import _msi, pathlib, subprocess, shutil, concurrent.futures
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-DOWNLOADS=ROOT/'downloads';OUTPUT=ROOT/'msvc';STAGING=ROOT/'tools/sdk-staging'
+DOWNLOADS=ROOT/'shared/toolchain/downloads';OUTPUT=ROOT/'shared/toolchain/msvc';STAGING=ROOT/'shared/toolchain/sdk-staging'
 STAGING.mkdir(parents=True,exist_ok=True)
 SEVEN=r'F:\Program Files (x86)\7-Zip\7z.exe'
 def extract(cab):

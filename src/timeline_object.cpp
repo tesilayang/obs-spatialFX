@@ -10,8 +10,15 @@ const FxInstance* timelineFx(const StageModel&m,int h){return timelineFx(const_c
 Generator*timelineGenerator(StageModel&m,int h){if(!generatorObject(h))return nullptr;const auto i=size_t(int64_t(generatorHandleBase)-h);return i<m.generators.size()?&m.generators[i]:nullptr;}
 const Generator*timelineGenerator(const StageModel&m,int h){return timelineGenerator(const_cast<StageModel&>(m),h);}
 std::optional<int> timelineFxHandle(const StageModel&m,const std::string&owner,const std::string&instance){for(size_t i=0;i<m.layers.size();++i)if(m.layers[i].instanceId==owner)for(size_t j=0;j<m.layers[i].fx.effects.size();++j){const auto&f=m.layers[i].fx.effects[j];if(f.instanceId==instance)return fxHandleBase-int(i*256+j);}return {};}
+bool removeWidescreen(StageModel&m){
+ if(!m.hasWidescreen()||m.widescreenLocked)return false;
+ for(const auto&track:m.widescreenAnimation)if(track.second.locked)return false;
+ m.widescreenGroup=true;m.widescreenAttached=m.widescreenEnabled=false;
+ m.widescreenAnimation.clear();m.widescreenProgress=1;return true;
+}
 std::vector<TimelineObject> timelineObjects(const StageModel&m,TimelineScope scope){
  std::vector<TimelineObject> out{{-1,{TimelineKind::Camera,"camera",{}},"摄像机 · 视角"},{-2,{TimelineKind::Composite,"composite",{}},"全画面合成"}};
+ if(m.hasWidescreen())out.push_back({widescreenHandle,{TimelineKind::Widescreen,"widescreen",{}},"舞台 · 21:9 黑边",m.widescreenActive()});
  for(size_t i=0;i<m.layers.size();++i){const auto&l=m.layers[i];out.push_back({int(i),{TimelineKind::Layer,l.instanceId,{}},layerDisplayName(l),l.enabled&&l.visible});
   for(size_t j=0;j<l.fx.effects.size();++j){const auto&f=l.fx.effects[j];const auto*d=fxDefinition(f.id);
    if(d&&(f.enabled||(scope==TimelineScope::RetainedAnimations&&!f.animation.empty())))
@@ -26,11 +33,12 @@ std::vector<TimelineObject> timelineObjects(const StageModel&m,TimelineScope sco
  if(m.light.present||m.light.enabled||m.light.visible||!m.light.animation.empty())out.push_back({lightHandleBase,{TimelineKind::Light,m.light.instanceId,{}},"灯光 · "+m.light.label,m.light.enabled});
  for(size_t i=0;i<m.extraLights.size();++i){const auto&l=m.extraLights[i];out.push_back({lightHandleBase-1-int(i),{TimelineKind::Light,l.instanceId,{}},"灯光 · "+l.label,l.enabled});}return out;
 }
-bool validObject(const StageModel&m,int h){return h==-1||h==-2||(h>=0&&size_t(h)<m.layers.size())||(geometryObject(h)&&size_t(-3-int64_t(h))<m.geometries.size())||timelineLight(m,h)||timelineFx(m,h)||timelineGenerator(m,h);}
+bool validObject(const StageModel&m,int h){return (h==widescreenHandle&&m.hasWidescreen())||h==-1||h==-2||(h>=0&&size_t(h)<m.layers.size())||(geometryObject(h)&&size_t(-3-int64_t(h))<m.geometries.size())||timelineLight(m,h)||timelineFx(m,h)||timelineGenerator(m,h);}
 std::optional<int> resolveTimelineObject(const StageModel&m,const TimelineRef&r){for(const auto&o:timelineObjects(m))if(o.ref.kind==r.kind&&o.ref.id==r.id&&o.ref.owner==r.owner)return o.handle;return {};}
 std::vector<TimelineParameter> objectParameters(const StageModel&m,int h){
  std::vector<TimelineParameter> out;if(!validObject(m,h))return out;
  auto add=[&](std::string id,std::string label,double lo,double hi,double sl,double sh,bool discrete=false){out.push_back({std::move(id),std::move(label),lo,hi,sl,sh,discrete});};
+ if(h==widescreenHandle){add("widescreenProgress","黑边切入",0,1,0,1);return out;}
  auto colors=[&](const std::string&prefix,const std::string&label){add(prefix+".r",label+" R",0,1,0,1);add(prefix+".g",label+" G",0,1,0,1);add(prefix+".b",label+" B",0,1,0,1);};
  if(const auto*g=timelineGenerator(m,h)){for(const auto&p:generatorParameters(g->type)){add(p.id,p.label,p.minimum,p.maximum,p.sliderMin,p.sliderMax);out.back().integer=std::string(p.id)=="count"||std::string(p.id)=="seed";}return out;}
  if(const auto*f=timelineFx(m,h)){const auto*d=fxDefinition(f->id);if(!d)return out;add("strength","混合强度",0,1,0,1);for(const auto&p:d->parameters){add(p.key,p.label,p.minimum,p.maximum,p.minimum,p.maximum,!p.choices.empty()||p.key=="reverse");out.back().integer=out.back().discrete||p.key=="count"||p.key=="seed"||p.key=="segments";}if(d->color)colors("color","效果颜色");if(d->color2)colors("color2","辅助颜色");if(f->id=="FX06.0"||f->id=="FX12.9"||f->id=="FX01.7")for(const auto&stop:f->gradient.stops){const auto prefix="stop."+stop.id;add(prefix+".position","色标位置",0,1,0,1);colors(prefix,"色标颜色");add(prefix+".alpha","色标透明度",0,1,0,1);}return out;}
@@ -41,7 +49,6 @@ std::vector<TimelineParameter> objectParameters(const StageModel&m,int h){
  for(const auto&p:parameters()){std::string id=p.id;bool valid=h==-2?(id=="sx"||id=="sy"||id=="opacity"):h==-1?(id!="sx"&&id!="sy"&&id!="opacity"):(id=="x"||id=="y"||id=="z"||id=="rx"||id=="ry"||id=="rz"||id=="sx"||id=="sy"||id=="opacity");if(valid)add(p.id,p.label,p.minimum,p.maximum,p.sliderMin,p.sliderMax);}
  if(h>=0&&size_t(h)<m.layers.size()){const auto&a=m.layers[size_t(h)].assembly;const bool bound=!a.parentInstanceId.empty();for(auto&p:out){if(bound&&a.role==SurfaceRole::Insert){if(p.id=="x")p.label="板内左右 X";else if(p.id=="y")p.label="离板局部 Y（负值向上）";else if(p.id=="z")p.label="板内前后 Z";else if(p.id=="rx"||p.id=="ry"||p.id=="rz")p.label="相对"+p.label;}else if(!bound&&(p.id=="x"||p.id=="y"||p.id=="z"))p.label="世界"+p.label;}}
  if(h>=0&&size_t(h)<m.layers.size()){const auto&f=m.layers[size_t(h)].assembly.facing;if(f.enabled)for(auto&p:out){if(p.id=="rx"&&f.pitch)p.label="额外俯仰 / X°";if(p.id=="ry"&&f.yaw)p.label="额外偏航 / Y°";if(p.id=="rz"&&f.roll)p.label="额外翻滚 / Z°";}}
- if(h==-2)add("widescreenProgress","21:9黑边切入",0,1,0,1);
  if(h>=0&&size_t(h)<m.layers.size())for(const auto&spec:std::vector<std::pair<std::string,std::pair<double,double>>>{{"strength",{0,5}},{"detail",{0,4}},{"smoothing",{0,16}},{"roughness",{.02,1}},{"specular",{0,4}},{"contour",{0,4}},{"luminance",{0,4}}})add("material."+spec.first,"材质 "+spec.first,spec.second.first,spec.second.second,spec.second.first,spec.second.second);
  return out;
 }
@@ -58,19 +65,20 @@ std::vector<TimelineParameter> timelineParameters(const StageModel&m,int h){
  result.erase(std::remove_if(result.begin(),result.end(),[&](const auto&p){return !timelineParameterVisible(m,h,p.id);}),result.end());
  return result;
 }
-Animation& objectAnimation(StageModel&m,int h){if(auto*g=timelineGenerator(m,h))return g->animation;if(auto*l=timelineLight(m,h))return l->animation;if(auto*f=timelineFx(m,h))return f->animation;return h==-1?m.cameraAnimation:h==-2?m.compositeAnimation:geometryObject(h)?m.geometries.at(size_t(-3-int64_t(h))).animation:m.layers.at(size_t(h)).animation;}
+Animation& objectAnimation(StageModel&m,int h){if(auto*g=timelineGenerator(m,h))return g->animation;if(auto*l=timelineLight(m,h))return l->animation;if(auto*f=timelineFx(m,h))return f->animation;return h==widescreenHandle?m.widescreenAnimation:h==-1?m.cameraAnimation:h==-2?m.compositeAnimation:geometryObject(h)?m.geometries.at(size_t(-3-int64_t(h))).animation:m.layers.at(size_t(h)).animation;}
 const Animation& objectAnimation(const StageModel&m,int h){return objectAnimation(const_cast<StageModel&>(m),h);}
-bool objectLocked(const StageModel&m,int h){if(!validObject(m,h))return true;if(auto*g=timelineGenerator(m,h)){const auto*owner=generatorOwner(m,*g);return g->locked||(!g->ownerInstanceId.empty()&&(!owner||owner->locked));}if(auto*l=timelineLight(m,h))return l->locked;if(auto*f=timelineFx(m,h))return f->locked||m.layers[size_t(int64_t(fxHandleBase)-h)/256].locked;return h==-1?m.cameraLocked:h==-2?m.compositeLocked:geometryObject(h)?m.geometries[size_t(-3-int64_t(h))].locked:m.layers[size_t(h)].locked;}
-void setObjectLocked(StageModel&m,int h,bool on){if(auto*g=timelineGenerator(m,h))g->locked=on;else if(auto*l=timelineLight(m,h))l->locked=on;else if(auto*f=timelineFx(m,h))f->locked=on;else if(h==-1)m.cameraLocked=on;else if(h==-2)m.compositeLocked=on;else if(geometryObject(h))m.geometries[size_t(-3-int64_t(h))].locked=on;else if(h>=0&&size_t(h)<m.layers.size())m.layers[size_t(h)].locked=on;}
+bool objectLocked(const StageModel&m,int h){if(!validObject(m,h))return true;if(auto*g=timelineGenerator(m,h)){const auto*owner=generatorOwner(m,*g);return g->locked||(!g->ownerInstanceId.empty()&&(!owner||owner->locked));}if(auto*l=timelineLight(m,h))return l->locked;if(auto*f=timelineFx(m,h))return f->locked||m.layers[size_t(int64_t(fxHandleBase)-h)/256].locked;return h==widescreenHandle?m.widescreenLocked:h==-1?m.cameraLocked:h==-2?m.compositeLocked:geometryObject(h)?m.geometries[size_t(-3-int64_t(h))].locked:m.layers[size_t(h)].locked;}
+void setObjectLocked(StageModel&m,int h,bool on){if(auto*g=timelineGenerator(m,h))g->locked=on;else if(auto*l=timelineLight(m,h))l->locked=on;else if(auto*f=timelineFx(m,h))f->locked=on;else if(h==widescreenHandle)m.widescreenLocked=on;else if(h==-1)m.cameraLocked=on;else if(h==-2)m.compositeLocked=on;else if(geometryObject(h))m.geometries[size_t(-3-int64_t(h))].locked=on;else if(h>=0&&size_t(h)<m.layers.size())m.layers[size_t(h)].locked=on;}
 namespace {
 double* colorAddress(Vec3&v,const std::string&s){return s=="r"?&v.x:s=="g"?&v.y:s=="b"?&v.z:nullptr;}
 double* address(StageModel&m,int h,const std::string&id){
  if(!validObject(m,h))return nullptr;
+ if(h==widescreenHandle)return id=="widescreenProgress"?&m.widescreenProgress:nullptr;
  if(auto*f=timelineFx(m,h)){if(id.rfind("stop.",0)==0)return gradientValue(f->gradient,id);if(id=="strength")return &f->strength;if(id.rfind("color.",0)==0)return colorAddress(f->color,id.substr(6));if(id.rfind("color2.",0)==0)return colorAddress(f->color2,id.substr(7));const auto*d=fxDefinition(f->id);for(size_t i=0;d&&i<d->parameters.size()&&i<f->values.size();++i)if(d->parameters[i].key==id)return &f->values[i];return nullptr;}
  if(auto*l=timelineLight(m,h)){if(id.rfind("beamColor.",0)==0)return colorAddress(l->beamColor,id.substr(10));if(id=="x")return &l->position.x;if(id=="y")return &l->position.y;if(id=="z")return &l->position.z;if(id.rfind("color.",0)==0)return colorAddress(l->color,id.substr(6));if(id.rfind("shadowColor.",0)==0)return colorAddress(l->shadowColor,id.substr(12));
   const std::pair<const char*,double*> fields[]={{"rx",&l->rotation.x},{"ry",&l->rotation.y},{"rz",&l->rotation.z},{"targetX",&l->target.x},{"targetY",&l->target.y},{"targetZ",&l->target.z},{"coneX",&l->coneX},{"coneY",&l->coneY},{"coneRotation",&l->coneRotation},{"coneSoftness",&l->coneSoftness},{"beamDensity",&l->beamDensity},{"beamSoftness",&l->beamSoftness},{"beamLength",&l->beamLength},{"intensity",&l->intensity},{"range",&l->range},{"ambient",&l->ambient},{"shadowOpacity",&l->shadowOpacity},{"receiverZ",&l->receiverZ},{"size",&l->size},{"falloff",&l->falloff},{"softness",&l->softness},{"rim",&l->rim},{"rimWidth",&l->rimWidth},{"rimSoftness",&l->rimSoftness}};for(auto&p:fields)if(id==p.first)return p.second;return nullptr;}
  if(geometryObject(h)){auto&g=m.geometries.at(size_t(-3-int64_t(h)));if(id=="x")return &g.plane.position.x;if(id=="y")return &g.plane.position.y;if(id=="z")return &g.plane.position.z;if(id=="rx")return &g.plane.rotation.x;if(id=="ry")return &g.plane.rotation.y;if(id=="rz")return &g.plane.rotation.z;if(id=="sx")return &g.plane.scaleX;if(id=="sy")return &g.plane.scaleY;if(id=="opacity")return &g.opacity;return nullptr;}
- if(h==-2){if(id=="widescreenProgress")return &m.widescreenProgress;if(id=="sx")return &m.outputScaleX;if(id=="sy")return &m.outputScaleY;if(id=="opacity")return &m.outputOpacity;return nullptr;}
+ if(h==-2){if(id=="sx")return &m.outputScaleX;if(id=="sy")return &m.outputScaleY;if(id=="opacity")return &m.outputOpacity;return nullptr;}
  Vec3*p=h==-1?&m.camera.position:&m.layers.at(size_t(h)).plane.position;Vec3*r=h==-1?&m.camera.rotation:&m.layers.at(size_t(h)).plane.rotation;
  if(id=="x")return &p->x;if(id=="y")return &p->y;if(id=="z")return &p->z;if(id=="rx")return &r->x;if(id=="ry")return &r->y;if(id=="rz")return &r->z;if(h==-1&&id=="fov")return &m.camera.fov;
  if(h>=0){auto&l=m.layers[size_t(h)];if(id.rfind("material.",0)==0)return materialNormalValue(l.material,id);if(id=="sx")return &l.plane.scaleX;if(id=="sy")return &l.plane.scaleY;if(id=="opacity")return &l.opacity;}

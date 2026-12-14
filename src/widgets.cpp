@@ -126,7 +126,7 @@ void StructurePreview::mousePressEvent(QMouseEvent*e){
 StructurePanel::StructurePanel(StructurePreview*p,QWidget*parent):QWidget(parent),preview(p){
     setObjectName("spatial.structure-panel33");
     auto*layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->setSpacing(3);
-    auto*header=new QHBoxLayout;expand=new QPushButton(QString::fromUtf8("▾ 图层结构"));expand->setObjectName("spatial.structure-expand33");expand->setCheckable(true);expand->setChecked(true);
+    auto*header=new QHBoxLayout;expand=new QPushButton(QString::fromUtf8("▾ 空间装配与插片（进阶）"));expand->setObjectName("spatial.structure-expand33");expand->setCheckable(true);expand->setChecked(true);
     expand->setToolTip(QString::fromUtf8("折叠或展开斜二测结构示意图。位置、旋转、深度、选择和播放头与时间轴同步；只是观察视图，不会改变OBS输出。"));
     popout=new QPushButton(QString::fromUtf8("↗ 独立窗口"));popout->setObjectName("spatial.structure-detach33");popout->setToolTip(QString::fromUtf8("把同一个结构预览移到可调整大小的独立浮动窗口。关闭浮窗或点击收回，预览会返回时间轴下方并展开。"));
     header->addWidget(expand,1);header->addWidget(popout);layout->addLayout(header);
@@ -145,7 +145,7 @@ StructurePanel::StructurePanel(StructurePreview*p,QWidget*parent):QWidget(parent
     actual=new QLabel;actual->setObjectName("spatial.assembly-world370");actual->setWordWrap(true);actual->setTextInteractionFlags(Qt::TextSelectableByMouse);form->addRow(actual);
     state=new QLabel;state->setObjectName("spatial.assembly-status370");state->setWordWrap(true);column->addWidget(state);
     auto*actions=new QHBoxLayout;actions->setSpacing(4);align=new QPushButton(s8("预览接边 / 落板"));align->setObjectName("spatial.assembly-preview370");applyButton=new QPushButton(s8("应用"));applyButton->setObjectName("spatial.assembly-apply370");cancelButton=new QPushButton(s8("取消"));cancelButton->setObjectName("spatial.assembly-cancel370");unlink=new QPushButton(s8("解除关系"));unlink->setObjectName("spatial.assembly-unlink370");for(auto*b:{align,applyButton,cancelButton,unlink})actions->addWidget(b);column->addLayout(actions);
-    roleChoice->setToolTip(s8("先选择用途，再为该图层选择参考背景或所属底板；选择本身只修改草稿，点击预览或应用才求解装配。每个插片可指定不同底板。"));referenceChoice->setToolTip(s8("仅影响当前实例。插片只能选择已设为底板的实例；未指定时保留自由放置。不能引用自己或建立循环关系。"));actual->setToolTip(s8("只读值来自最终求值表面。自由图层编辑世界 XYZ；插片在镜头与动画中编辑底板局部左右、离板高度和前后距离。底板局部 Y 负值表示离板向上。"));unlink->setToolTip(s8("解除持续关系，保留当前求值的世界位置、旋转和实际尺寸。存在受影响动画时须明确清除或取消，整次操作可撤销。"));pixelSize->setToolTip(s8("把当前有效裁切矩形的像素宽高设为世界宽高；不再按深度补偿尺寸。之后移动 Z 只移动物体。"));
+    roleChoice->setToolTip(s8("先选择用途，再为该图层选择参考背景或所属底板；选择本身只修改草稿，点击预览或应用才求解装配。每个插片可指定不同底板。"));referenceChoice->setToolTip(s8("仅影响当前实例。插片只能选择已设为底板的实例；未指定时保留自由放置。不能引用自己或建立循环关系。"));actual->setToolTip(s8("只读值来自最终求值表面。自由图层编辑世界 XYZ；插片在镜头与卡片中编辑底板局部左右、离板高度和前后距离。底板局部 Y 负值表示离板向上。"));unlink->setToolTip(s8("解除持续关系，保留当前求值的世界位置、旋转和实际尺寸。存在受影响动画时须明确清除或取消，整次操作可撤销。"));pixelSize->setToolTip(s8("把当前有效裁切矩形的像素宽高设为世界宽高；不再按深度补偿尺寸。之后移动 Z 只移动物体。"));
     connect(viewChoice,&QComboBox::currentIndexChanged,this,[this](int i){preview->view=i;preview->update();});connect(layerChoice,&QComboBox::currentIndexChanged,this,[this](int i){if(syncing||i<0)return;if(preview->select)preview->select(layerChoice->itemData(i).toInt());});
     connect(roleChoice,&QComboBox::currentIndexChanged,this,[this]{if(syncing)return;changedDraft();populateReferences();updateAvailability();});connect(referenceChoice,&QComboBox::currentIndexChanged,this,[this]{if(!syncing){changedDraft();updateAvailability();}});connect(fitChoice,&QComboBox::currentIndexChanged,this,[this]{if(!syncing)changedDraft();});connect(persistent,&QCheckBox::toggled,this,[this]{if(!syncing)changedDraft();});for(auto*f:{worldWidth,worldHeight,depth,anchorU,anchorV})connect(f,&QDoubleSpinBox::valueChanged,this,[this]{if(!syncing)changedDraft();});
     connect(align,&QPushButton::clicked,this,[this]{if(prepare()){previewing=true;preview->model=draft;preview->update();showActual(draft);if(previewDocument)previewDocument(draft);state->setText(s8("预览中；应用后保存，取消可恢复。"));}});
@@ -153,7 +153,8 @@ StructurePanel::StructurePanel(StructurePreview*p,QWidget*parent):QWidget(parent
     connect(cancelButton,&QPushButton::clicked,this,[this]{cancelCurrentPreview();dirty=false;pixelSizing=false;clearApproved=false;loadFields();showActual(baseline);state->clear();});
     connect(unlink,&QPushButton::clicked,this,[this]{if(!prepare(true))return;const auto next=draft;cancelCurrentPreview();dirty=false;if(applyDocument)applyDocument(next);});
     connect(pixelSize,&QPushButton::clicked,this,[this]{if(selected<0)return;worldWidth->setValue(0);worldHeight->setValue(0);pixelSizing=true;changedDraft();});
-    connect(expand,&QPushButton::toggled,this,[this](bool on){body->setVisible(on&&!floating);expand->setText(QString::fromUtf8(on?"▾ 图层结构":"▸ 图层结构"));});
+    connect(expand,&QPushButton::toggled,this,[this](bool on){body->setVisible(on&&!floating);expand->setText(QString::fromUtf8(on?"▾ 空间装配与插片（进阶）":"▸ 空间装配与插片（进阶）"));});
+    expand->setChecked(false);
     connect(popout,&QPushButton::clicked,this,[this]{if(floating)reattach();else detach();});
 }
 StructurePanel::~StructurePanel(){cancelCurrentPreview();if(floating){floating->removeEventFilter(this);delete floating;floating=nullptr;}}

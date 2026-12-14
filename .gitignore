@@ -12,8 +12,19 @@
 # Historical standalone duplicate; the versioned manual/index.html remains tracked.
 /docs/v3.4.1/OBS_Spatial_FX_V3.4.1_Manual.html
 /logs/
+/archive/*
+!/archive/README.md
+!/archive/snapshot-deduplication-manifest.json
+/releases/archive/*
+!/releases/README.md
+!/releases/deduplication-manifest.json
 /tools/sdk-staging/
 /tools/vsmanifest.json
+
+# Shared local toolchain, runtimes and research caches. Keep the manifest tracked.
+/shared/*
+!/shared/README.md
+!/shared/assets-manifest.json
 
 # Editor and language caches
 /.vs/
@@ -31,3 +42,6 @@ node_modules/
 *.key
 *.pfx
 *.p12
+
+# Local standalone v3.6.3 demo, embedded assets and generation workspace.
+/docs/v3.6.3/showcase/

@@ -2,6 +2,7 @@
 #include "scene_evaluator.hpp"
 #include "timeline_object.hpp"
 #include <QWidget>
+#include <QScrollBar>
 #include <QElapsedTimer>
 #include <functional>
 #include <atomic>
@@ -16,11 +17,15 @@ public:
  std::vector<spatial::TimeUs> candidates;std::vector<KeyRef> selection;
  std::function<void(int,std::string)> select;std::function<void(int,int)> reorder;
  void remapLayers(int from,int to);
+ void revealObject(int handle);
  std::function<void(spatial::TimeUs)> seek;
  std::function<void(const std::vector<KeyRef>&,spatial::TimeUs)> move;
  std::function<void()> remove,record,copy,paste;
+ std::function<void(const std::string&)> removeLayer;
+ std::string selectedLayerId;bool layersOnly=false,cameraOnly=false;
  std::function<void(int,std::string,QPoint)> context;
  void rebuild();void zoom(double,double anchor=-1);void pan(double);void reveal(double);void fit();
+ QScrollBar *vertical=nullptr,*horizontal=nullptr;
  double snap(double seconds)const;bool snapping=true;
 protected:
  bool event(QEvent*)override;
@@ -28,6 +33,8 @@ protected:
 private:
  struct Row {int object;std::string param;QString label;bool summary=false;};std::vector<Row> rows;std::vector<int> collapsed;int knownLayers=0,knownGeometries=0;std::vector<int> knownObjects;int firstRow=0;bool dragging=false,panning=false,rubber=false;QPointF origin,current;spatial::TimeUs delta=0;
  int reorderFrom=-1,reorderTo=-1;bool reordering=false;
+ double wheelRows=0,scrollLimit=0;
+ void syncView();
  double xAt(double)const;double timeAt(double)const;std::vector<KeyRef> keys(const Row&)const;int rowAt(double)const;
 };
 class CurveWidget final:public QWidget {
@@ -46,7 +53,7 @@ private:
 };
 class CameraEditor final:public QWidget {
 public:
- explicit CameraEditor(spatial::StageModel*,QWidget*parent=nullptr);~CameraEditor();
+ explicit CameraEditor(spatial::StageModel*,QWidget*parent=nullptr,bool cameraOnly=false);~CameraEditor();
  std::function<void()> changed,clockChanged,removeObjectRequested;std::function<void(int)> layerSelected;
  std::function<void(QString,bool)> message;
  QFormLayout *importForm=nullptr,*layerPropertiesForm=nullptr;QVBoxLayout *previewLayout=nullptr;
@@ -54,12 +61,16 @@ public:
  void resetDocument();void refresh();void refreshValues();void tick(double);void selectLayer(int);
  void reorderLayer(int from,int to);
  void editValue(int,const std::string&,double);void record();void removeKeys();void play();void pause();void seek(spatial::TimeUs);void reset(bool all);void undo();void redo();
+ void applyCameraProgram(const spatial::CameraProgram&,const spatial::CameraRig*primary=nullptr);
+ bool detectedTempo(double&bpmValue,double&firstBeat,std::string&source,std::string&label)const;
+ bool seeking=false;
  void applyDocument(const spatial::StageModel&);void selectGeometry(int);
  void removeSelectedObject(){deleteTimelineObject();}
  bool editExternal(int,const std::string&,double);void refreshClock();
  void selectTimelineObject(int handle){selectObject(handle);}
 private:
- struct HistoryEntry {spatial::StageModel model;bool fullDocument=false;};
+ struct HistoryEntry {spatial::StageModel model;bool fullDocument=false,cameraOnly=false;};
+ void replayHistory(std::vector<HistoryEntry>&from,std::vector<HistoryEntry>&to);
  spatial::StageModel *model;std::vector<HistoryEntry> undoStates,redoStates;std::vector<KeyRef> clipboard;std::vector<spatial::AnimKey> copied;
  QFormLayout*parametersForm=nullptr,*orbitFieldsForm=nullptr;QString fieldsSignature;
  spatial::Animation timelineClipboard;std::optional<spatial::TimelineLayerCopy> layerClipboard;
@@ -77,6 +88,9 @@ private:
  bool validParameter(int,const std::string&)const;QString objectName(int)const;QString objectId(int)const;
  void remember(const std::string&group="");void apply();void selectObject(int,const std::string& parameter="");void enableParameter(const std::string&,bool);
  void configureHelp();void setKey(const std::string&,double);void keySelection();void changeKey();void changeSegment();void editCurveKey(spatial::TimeUs,spatial::AnimKey);void moveKeys(const std::vector<KeyRef>&,spatial::TimeUs);void navigate(const std::string&,bool);void navigateCurrent(bool);
+ QDoubleSpinBox *destination=nullptr;
+ QPushButton *moveTo=nullptr;
+ std::vector<KeyRef> keysAtPointer()const;
  void initAudio(QFormLayout*);void refreshMedia();void analyze();void previewBeats();void bakeBeats();void syncMedia(bool playing);
  void restoreMotion(const spatial::StageModel&);void copyKeys();void pasteKeys();
  void removeGeometry();void ensureParameterFields();void contextMenu(int,const std::string&,QPoint);void deleteTimelineObject();

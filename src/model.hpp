@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include "camera_program.hpp"
 #include "material_normal.hpp"
 #include "spotlight.hpp"
 #include "spatial_assembly.hpp"
@@ -43,20 +44,27 @@ struct Light {
     double size=60,falloff=2,softness=15,rim=1,rimWidth=8,rimSoftness=.65;
 };
 struct Fx {bool enabled=false;double exposure=0,saturation=1,vignette=0;};
-struct StageModel {
+struct StageModel : CameraRig {
+    CameraProgram program;
+    // Only ordinary stages created from 3.9 onward opt in. Older projects keep authored depths.
+    bool flatImport=false;
+    int rowPriority(size_t index)const{return int(layers.size()-index-1);}
+    void syncRowPriorities(){for(size_t i=0;i<layers.size();++i)layers[i].depthOrder=rowPriority(i);}
     std::string documentError;
     int documentVersion=8;
     std::string migrationNotice;
     std::vector<Generator> generators;
-    bool widescreenEnabled=false;double widescreenProgress=1;
+    bool widescreenAttached=false,widescreenEnabled=false,widescreenLocked=false,widescreenGroup=true;
+    double widescreenProgress=1;
+    Animation widescreenAnimation;
+    bool widescreenActive()const{return widescreenGroup&&widescreenEnabled;}
+    bool hasWidescreen()const{return widescreenAttached||widescreenEnabled||!widescreenAnimation.empty();}
     std::string legacyMotionBackup,motionMigrationError;bool motionMigrationFailed=false;
     uint32_t width=1920,height=1080;
     std::string mediaUuid;bool mediaLinked=false;double mediaOffset=0;
-    Camera camera{};
-    Animation cameraAnimation,compositeAnimation;Orbit cameraOrbit;bool cameraLocked=false,compositeLocked=false;
+    Animation compositeAnimation;bool compositeLocked=false;
     double outputScaleX=1,outputScaleY=1,outputOpacity=1;
-    Vec3 target{};
-    bool lookAtTarget=false,preview=true;
+    bool preview=true;
     double animationSpeed=1,animationDuration=6,focusDistance=1500,aperture=0;
     bool autoKey=false,keyPositionsLocked=false;
     Light light{};

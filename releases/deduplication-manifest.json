@@ -1,0 +1,335 @@
+{
+  "schema": 1,
+  "policy": "Keep verified official release files as canonical assets. Remove only package copies with identical SHA256; preserve all variant-specific files and record reuse paths.",
+  "duplicateCopies": 54,
+  "recoverableBytes": 590380276,
+  "assets": [
+    {
+      "sha256": "92ebd43ac3a296c2b0d155144fd1ac1f99c4be8d73a3712b5b73d0eb7a8dcc57",
+      "bytes": 130801,
+      "canonical": "releases/archive/v3.6.4/release-verified/OBS_Spatial_FX_V3.6.4_Evidence.zip",
+      "removed": [
+        "archive/versions/v3.6.4/evidence/publish-v364/downloaded/OBS_Spatial_FX_V3.6.4_Evidence.zip"
+      ]
+    },
+    {
+      "sha256": "82ba922ad5fd8b42edb9b4c0d8d671433edf7aee328a2d2fed386f70a0b11a09",
+      "bytes": 1122984,
+      "canonical": "releases/archive/v3.6.6/b/OBS_Spatial_FX_V3.6.6-b_Source.zip",
+      "removed": [
+        "archive/versions/v3.6.6/evidence/v3.6.6-b/github-release/assets/OBS_Spatial_FX_V3.6.6-b_Source.zip"
+      ]
+    },
+    {
+      "sha256": "0dccb9593df3986a2d73e8e259f186f0e9c61b6b35aa0751d03aa8304cdda3d0",
+      "bytes": 1238641,
+      "canonical": "archive/versions/v3.7.1/evidence/publish-v371/assets/OBS_Spatial_FX_V3.7.1_Source.zip",
+      "removed": [
+        "archive/versions/v3.7.1/evidence/publish-v371/downloaded/OBS_Spatial_FX_V3.7.1_Source.zip"
+      ]
+    },
+    {
+      "sha256": "73a2513107a3f7404934f44af35cdb7841008fb408da0c91b87dfc3f2d49f5bc",
+      "bytes": 1355192,
+      "canonical": "releases/archive/v3.6.5/release/OBS_Spatial_FX_V3.6.5_Evidence.zip",
+      "removed": [
+        "archive/versions/v3.6.5/evidence/publish-v365/downloaded/OBS_Spatial_FX_V3.6.5_Evidence.zip"
+      ]
+    },
+    {
+      "sha256": "fe6b63727c2f499570ea4613014d2e1a774bbff8c73c5b7aaddb878aa32a49be",
+      "bytes": 2788864,
+      "canonical": "archive/versions/v3.0/evidence/build-output/OBS_Spatial_FX_V3.0_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4/evidence/v3.4-blurfix-20261111/baseline/dist/OBS_Spatial_FX_V3.0_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "dc75ca31a894990f199b75a14aef18ef79bb1ba3bf34fec7b689e23f8cfafc6c",
+      "bytes": 3387392,
+      "canonical": "archive/versions/v3.2/evidence/build-output/OBS_Spatial_FX_V3.2_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4/evidence/v3.4-blurfix-20261111/baseline/dist/OBS_Spatial_FX_V3.2_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "1e704adb6fd4967b6674d3c4cf33deed65b03813c2a3dc27366141e54ac94f72",
+      "bytes": 3474944,
+      "canonical": "archive/versions/v3.3/evidence/build-output/OBS_Spatial_FX_V3.3_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4/evidence/v3.4-blurfix-20261111/baseline/dist/OBS_Spatial_FX_V3.3_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "8fc5c4ae8b5cf38e9733fd5715c1fd19d86101e19ea119256a28a61fe7ee4cbe",
+      "bytes": 3474944,
+      "canonical": "archive/versions/v3.3/evidence/v3.3-ui-20261110/previous-release/OBS_Spatial_FX_Setup.exe",
+      "removed": [
+        "archive/versions/v3.3/evidence/v3.3-ui-20261110/previous-release/OBS_Spatial_FX_V3.3_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "9d681f06c888c95d753e19065bd8d6cb0762b84e3527f4cf5907b41cb73a8df1",
+      "bytes": 3474944,
+      "canonical": "archive/versions/v3.3/evidence/v3.3-fix-20261110/previous-release/OBS_Spatial_FX_Setup.exe",
+      "removed": [
+        "archive/versions/v3.3/evidence/v3.3-fix-20261110/previous-release/OBS_Spatial_FX_V3.3_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "354093d30e86e3e04fad46513cf6aee92d3e67ca9d57dddcbbb66e0e47b11d53",
+      "bytes": 4261888,
+      "canonical": "archive/versions/v3.4/evidence/v3.4-blurfix-20261111/baseline/dist/OBS_Spatial_FX_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4/evidence/v3.4-blurfix-20261111/baseline/dist/OBS_Spatial_FX_V3.4_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "6187050971b03d72fc560b0b0ce5e62e54b9a41a776cefe57697787d0f3e12d2",
+      "bytes": 4261888,
+      "canonical": "archive/versions/v3.4/evidence/build-output/OBS_Spatial_FX_V3.4_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4.1/evidence/v3.4.1/baseline/OBS_Spatial_FX_V3.4_Setup.exe",
+        "archive/versions/v3.4.1/evidence/v3.4.1/package-transactions/43862e5fc654492d94f853be117ca957/rollback/OBS_Spatial_FX_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "9fec5adf1e09f746d306755d27ede87396732f52c90ad3468513417d0cc5e8e0",
+      "bytes": 4261888,
+      "canonical": "archive/versions/v3.4/evidence/v3.4-colors-20261111/baseline/dist/OBS_Spatial_FX_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4/evidence/v3.4-colors-20261111/baseline/dist/OBS_Spatial_FX_V3.4_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "0552e62dbcb6c1ac8041cfcc7b12c619ded3e90d994b8cf6870bb9c3c37eece3",
+      "bytes": 4717056,
+      "canonical": "archive/versions/v3.4.1/evidence/build-output/OBS_Spatial_FX_V3.4.1_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4.1/evidence/publish-v341/download-verification/OBS_Spatial_FX_V3.4.1_Setup.exe",
+        "archive/versions/v3.4.2/evidence/v3.4.2/package-transactions/e97d018fe96243a3883ec29790560b65/rollback/OBS_Spatial_FX_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "42451ff0701a54e61029a0daedc8171554ff5faab0d5d1870fddf035a47e1526",
+      "bytes": 4729344,
+      "canonical": "releases/archive/v3.4.2/fxpatch-20261112/OBS_Spatial_FX_V3.4.2_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4.2/evidence/v3.4.2-release-update-20261112/publish/OBS_Spatial_FX_V3.4.2_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "4d46ccfc17d463d5c0f909165ad1d702a583f5e36f6f993b4a99b2e3bfa175dd",
+      "bytes": 4729344,
+      "canonical": "archive/versions/v3.4.2/evidence/v3.4.2/package-transactions/27459082f7b3440d872087d7b04334a4/rollback/OBS_Spatial_FX_Setup.exe",
+      "removed": [
+        "archive/versions/v3.4.2/evidence/v3.4.2/package-transactions/27459082f7b3440d872087d7b04334a4/rollback/OBS_Spatial_FX_V3.4.2_Setup.exe",
+        "archive/versions/v3.4.2/evidence/v3.4.2-fxpatch-20261112/baseline/dist/OBS_Spatial_FX_V3.4.2_Setup.exe",
+        "archive/versions/v3.4.2/evidence/v3.4.2-release-update-20261112/release-before-verified/OBS_Spatial_FX_V3.4.2_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "3fabf2c39187da282fa58f733d6464504cac56d97d6ec0d0bcb1c682f7c49f4a",
+      "bytes": 4909884,
+      "canonical": "releases/archive/v3.6.6/b/OBS_Spatial_FX_V3.6.6-b_Evidence.zip",
+      "removed": [
+        "archive/versions/v3.6.6/evidence/v3.6.6-b/github-release/assets/OBS_Spatial_FX_V3.6.6-b_Evidence.zip"
+      ]
+    },
+    {
+      "sha256": "4d91ad8b859442f696f02c4b026c2b3579a57347afa81eb5f3d1773fdd63be2b",
+      "bytes": 5597982,
+      "canonical": "releases/archive/v3.7.0/release/OBS_Spatial_FX_V3.7.0_Evidence.zip",
+      "removed": [
+        "archive/versions/v3.7.0/evidence/publish-v370/downloaded/OBS_Spatial_FX_V3.7.0_Evidence.zip"
+      ]
+    },
+    {
+      "sha256": "2c37c40df2af003a6aef1cb35b41242785dda174834eda2347102a32183138c4",
+      "bytes": 6390272,
+      "canonical": "releases/archive/v3.6.3/release/OBS_Spatial_FX_V3.6.3_Setup.exe",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/v3.6.3/package-first/OBS_Spatial_FX_V3.6.3_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "a707d741164b6156d9f75e30e64b36efae9cb6bb976876ad49963ab1033397e8",
+      "bytes": 6390272,
+      "canonical": "releases/archive/v3.6.3/release-verified/OBS_Spatial_FX_V3.6.3_Setup.exe",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check/OBS_Spatial_FX_V3.6.3_Setup.exe",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-api-stalled/OBS_Spatial_FX_V3.6.3_Setup.exe",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-proxy-stalled/OBS_Spatial_FX_V3.6.3_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "6087bee2e4b7ca9ca7e4a4b10a5a21cfd77549d418c2b5853a8c436d8992944f",
+      "bytes": 6795264,
+      "canonical": "releases/archive/v3.6.5/release/OBS_Spatial_FX_V3.6.5_Setup.exe",
+      "removed": [
+        "archive/versions/v3.6.5/evidence/publish-v365/downloaded/OBS_Spatial_FX_V3.6.5_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "4410ce4b830a58642f8857e93d350eeb68deaccc6c17a89fa0ad91f9415d0f6f",
+      "bytes": 6940160,
+      "canonical": "releases/archive/v3.6.6/b/OBS_Spatial_FX_V3.6.6-b_Setup.exe",
+      "removed": [
+        "archive/versions/v3.6.6/evidence/v3.6.6-b/github-release/assets/OBS_Spatial_FX_V3.6.6-b_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "5f993dbd6e921ade10d8ca1283fac5e56b285075d1a4eb73b09bd375ccaa980b",
+      "bytes": 7101952,
+      "canonical": "releases/archive/v3.7.0/release/OBS_Spatial_FX_V3.7.0_Setup.exe",
+      "removed": [
+        "archive/versions/v3.7.0/evidence/publish-v370/downloaded/OBS_Spatial_FX_V3.7.0_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "f050ce00f89fcd5cd6308a2dc6b0df910d1dc8d9b57e8bcaacc2d3f4c9494d0c",
+      "bytes": 7139328,
+      "canonical": "releases/archive/v3.7.1/release/OBS_Spatial_FX_V3.7.1_Setup.exe",
+      "removed": [
+        "archive/versions/v3.7.1/evidence/publish-v371/assets/OBS_Spatial_FX_V3.7.1_Setup.exe",
+        "archive/versions/v3.7.1/evidence/publish-v371/downloaded/OBS_Spatial_FX_V3.7.1_Setup.exe"
+      ]
+    },
+    {
+      "sha256": "02db3fa2b3b93dc0dbd82524348c051a7e3d31885d5073a6238f942467c53a2b",
+      "bytes": 8845056,
+      "canonical": "archive/versions/v3.4.1/evidence/publish-v341/download-verification/OBS_Spatial_FX_V3.4.1_Manual.html",
+      "removed": [
+        "archive/versions/v3.4.1/evidence/publish-v341/release/OBS_Spatial_FX_V3.4.1_Manual.html"
+      ]
+    },
+    {
+      "sha256": "20d9a1c3b6186c8af9e546fd856ebc41ba4e67f586686d3e6e9df88e6df6ad66",
+      "bytes": 9395533,
+      "canonical": "releases/archive/v3.6.3/release-verified/OBS_Spatial_FX_V3.6.3_Manual.html",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check/OBS_Spatial_FX_V3.6.3_Manual.html",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-api-stalled/OBS_Spatial_FX_V3.6.3_Manual.html",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-proxy-stalled/OBS_Spatial_FX_V3.6.3_Manual.html"
+      ]
+    },
+    {
+      "sha256": "8cb34af9773ef5c69e28dec4ee95c951093d921953ba50232aa7ca3cf471f582",
+      "bytes": 10131717,
+      "canonical": "releases/archive/v3.7.0/release/OBS_Spatial_FX_V3.7.0_Manual.html",
+      "removed": [
+        "archive/versions/v3.7.0/evidence/publish-v370/downloaded/OBS_Spatial_FX_V3.7.0_Manual.html",
+        "archive/versions/v3.7.0/evidence/publish-v370/retry-download/OBS_Spatial_FX_V3.7.0_Manual.html"
+      ]
+    },
+    {
+      "sha256": "e490be27452a005f7d24cee2892d4c48df85142eb03572abae3db887036dc368",
+      "bytes": 12713273,
+      "canonical": "archive/versions/v3.4.1/evidence/publish-v341/download-verification/OBS_Spatial_FX_V3.4.1_Manual.zip",
+      "removed": [
+        "archive/versions/v3.4.1/evidence/publish-v341/release/OBS_Spatial_FX_V3.4.1_Manual.zip"
+      ]
+    },
+    {
+      "sha256": "41554b3c23dcc11dbbb3d0ebf422111ef1a36ba24d9bdca4fa10264413510882",
+      "bytes": 13370417,
+      "canonical": "releases/archive/v3.6.3/release-verified/OBS_Spatial_FX_V3.6.3_Manual.zip",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check/OBS_Spatial_FX_V3.6.3_Manual.zip",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-api-stalled/OBS_Spatial_FX_V3.6.3_Manual.zip",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-proxy-stalled/OBS_Spatial_FX_V3.6.3_Manual.zip"
+      ]
+    },
+    {
+      "sha256": "aae232257a66c61c0fb332baf9512bb25665ca9e1a6408eb2bd6f75d7d32e5cd",
+      "bytes": 13749641,
+      "canonical": "archive/versions/v3.4.2/evidence/v3.4.2-fxpatch-20261112/baseline/dist/OBS_Spatial_FX_V3.4.2_Source.zip",
+      "removed": [
+        "archive/versions/v3.4.2/evidence/v3.4.2-release-update-20261112/release-before-verified/OBS_Spatial_FX_V3.4.2_Source.zip"
+      ]
+    },
+    {
+      "sha256": "64eda09c42215f6b76a0fcc10b212209c8d6e2af0b1063fff5aca9b0fd3c6ae7",
+      "bytes": 13773990,
+      "canonical": "releases/archive/v3.4.2/fxpatch-20261112/OBS_Spatial_FX_V3.4.2_Source.zip",
+      "removed": [
+        "archive/versions/v3.4.2/evidence/v3.4.2-release-update-20261112/publish/OBS_Spatial_FX_V3.4.2_Source.zip"
+      ]
+    },
+    {
+      "sha256": "a73e9b6d0c3ff7cbf9878f7b5c5c4979e9bfc31c51f7b0ce6017ae94b19f96a8",
+      "bytes": 19701930,
+      "canonical": "releases/archive/v3.4.2/fxpatch-20261112/OBS_Spatial_FX_V3.4.2_Symbols.zip",
+      "removed": [
+        "archive/versions/v3.4.2/evidence/v3.4.2-release-update-20261112/publish/OBS_Spatial_FX_V3.4.2_Symbols.zip"
+      ]
+    },
+    {
+      "sha256": "e75f7010720b4c0e1706c08476742f089e6c074a13b6489eb41ccebc3e5dd966",
+      "bytes": 20286650,
+      "canonical": "releases/archive/v3.4.2/fxpatch-20261112/OBS_Spatial_FX_V3.4.2_Evidence.zip",
+      "removed": [
+        "archive/versions/v3.4.2/evidence/v3.4.2-release-update-20261112/publish/OBS_Spatial_FX_V3.4.2_Evidence.zip"
+      ]
+    },
+    {
+      "sha256": "30664fd3f68c76aac556598ebf6e7ef6531f87e975bf5acc102d7770e957d6d6",
+      "bytes": 27601211,
+      "canonical": "releases/archive/v3.6.3/release-verified/OBS_Spatial_FX_V3.6.3_Source.zip",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check/OBS_Spatial_FX_V3.6.3_Source.zip"
+      ]
+    },
+    {
+      "sha256": "90e0bee3809e1ef7faeedf7899beacd2766274a579cf884755fe7b3bea95b46f",
+      "bytes": 27667425,
+      "canonical": "releases/archive/v3.6.4/release-verified/OBS_Spatial_FX_V3.6.4_Source.zip",
+      "removed": [
+        "archive/versions/v3.6.4/evidence/publish-v364/downloaded/OBS_Spatial_FX_V3.6.4_Source.zip"
+      ]
+    },
+    {
+      "sha256": "5b1d3ecb6c2fc53486bdc2f08303320317f870c09bb0ad0eeabe1cd07d0a0d25",
+      "bytes": 27688111,
+      "canonical": "releases/archive/v3.6.5/release/OBS_Spatial_FX_V3.6.5_Source.zip",
+      "removed": [
+        "archive/versions/v3.6.5/evidence/publish-v365/downloaded/OBS_Spatial_FX_V3.6.5_Source.zip"
+      ]
+    },
+    {
+      "sha256": "ac0ba41956a977588a4234be23c25ca5f281d8e4d0a95693bf2b9b4649279eea",
+      "bytes": 31149439,
+      "canonical": "releases/archive/v3.6.3/release-verified/OBS_Spatial_FX_V3.6.3_Symbols.zip",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check/OBS_Spatial_FX_V3.6.3_Symbols.zip",
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check-api-stalled/OBS_Spatial_FX_V3.6.3_Symbols.zip"
+      ]
+    },
+    {
+      "sha256": "6c89e4b9d45afd590752d4b99609b7bb3332ab58feab86a3a19c9c73bffd4146",
+      "bytes": 32608297,
+      "canonical": "releases/archive/v3.6.3/release-verified/OBS_Spatial_FX_V3.6.3_Evidence.zip",
+      "removed": [
+        "archive/versions/v3.6.3/evidence/publish-v363/download-check/OBS_Spatial_FX_V3.6.3_Evidence.zip"
+      ]
+    },
+    {
+      "sha256": "12c181c852eb983b89ffcb56754f0485b641c4b3f89adc3d288ec35d031d3c3e",
+      "bytes": 42304203,
+      "canonical": "releases/archive/v3.7.0/release/OBS_Spatial_FX_V3.7.0_Source.zip",
+      "removed": [
+        "archive/versions/v3.7.0/evidence/publish-v370/downloaded/OBS_Spatial_FX_V3.7.0_Source.zip",
+        "archive/versions/v3.7.0/evidence/publish-v370/retry-download/OBS_Spatial_FX_V3.7.0_Source.zip"
+      ]
+    },
+    {
+      "sha256": "95bd1173a942111aeec70ddecd596c97618ef58f990438cc17f48dab1bcf34e2",
+      "bytes": 6621696,
+      "canonical": "releases/archive/v3.6.4/release-verified/OBS_Spatial_FX_V3.6.4_Setup.exe",
+      "removed": [
+        "archive/versions/v3.6.4/evidence/publish-v364/downloaded/OBS_Spatial_FX_V3.6.4_Setup.exe",
+        "releases/archive/v3.6.4/release/OBS_Spatial_FX_V3.6.4_Setup.exe"
+      ]
+    }
+  ]
+}

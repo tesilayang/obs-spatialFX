@@ -2,7 +2,7 @@
 
 v3.7.1 补充日期：2026-12-07。schema7 保持不变，增加可选的逐实例摄像机朝向属性，规则见第8节。
 
-生效日期：2026-11-29。本文取代本文件此前的坐标、补偿和迁移规则。实现入口为 `src/core.*`、`src/spatial_assembly.*`、`src/scene_evaluator.*`、`src/model.*`；测试与真实 OBS 验收状态以 `docs/v3.7.0/TEST_REPORT.md` 为准。
+生效日期：2026-11-29。本文取代本文件此前的坐标、补偿和迁移规则。实现入口为 `src/core.*`、`src/spatial_assembly.*`、`src/scene_evaluator.*`、`src/model.*`；测试与真实 OBS 验收状态以 `docs/testing/archive/v3.7.0/project/TEST_REPORT.md` 为准。
 
 ## 1. 单位与身份
 

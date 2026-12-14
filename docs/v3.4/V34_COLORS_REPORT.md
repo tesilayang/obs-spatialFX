@@ -23,7 +23,7 @@
 | `tests/v34_live_colors_probe.py` | 原生选色窗口打开时捕获真实 D3D11 舞台像素，验证变色、取消和确定 |
 | `tools/test-installer-v34-colors.ps1`、`tools/run_v34_colors_release.ps1` | 本补丁安装/卸载和双版本运行测试入口 |
 | `tools/package_v34_colors.py` | 绑定本次最终 DLL 哈希，检查新鲜运行证据后再覆盖发布 |
-| `docs/v3.4/V34_COLORS_REPORT.md`、`docs/v3.4/V34_AA_CLARITY_RESEARCH.md` | 本次研发记录与待决策调研，不是说明书更新 |
+| `docs/v3.4/V34_COLORS_REPORT.md`、`docs/research/archive/v3.4/antialiasing/V34_AA_CLARITY_RESEARCH.md` | 本次研发记录与待决策调研，不是说明书更新 |
 
 与上一交付包的实际差异：`work/v3.4-colors-20261111/source-changes.diff`。旧版交付保存在 `work/v3.4-colors-20261111/baseline/dist/`。
 
@@ -85,7 +85,7 @@
 - [OBS33 完整运行日志](<E:/obs spartialFX develop/work/v3.4-colors-20261111/release33-final.log>)
 - [紧凑 UI 前后对照](<E:/obs spartialFX develop/work/v3.4-colors-20261111/fx-ui-before-after.png>)
 - [真实 GPU 选色预览对照](<E:/obs spartialFX develop/work/v3.4-colors-20261111/color-live-preview.png>)
-- [抗锯齿与低开销清晰化调研](<E:/obs spartialFX develop/docs/v3.4/V34_AA_CLARITY_RESEARCH.md>)
+- [抗锯齿与低开销清晰化调研](../research/archive/v3.4/antialiasing/V34_AA_CLARITY_RESEARCH.md)
 
 ## 交付与边界
 

@@ -1,7 +1,9 @@
 """Package the local v3.8.0 candidate from actual installed-payload evidence."""
 import hashlib,importlib.util,json,re,shutil,struct,subprocess,zipfile
 from pathlib import Path
-R=Path(__file__).resolve().parents[1];W=R/'work/v3.8.0';D=R/'dist/v3.8.0'
+if __name__ == '__main__':
+    raise SystemExit('BLOCKED: historical entry point. See BUILDING.md for current delivery gates.')
+R=Path(__file__).resolve().parents[1];W=R/'archive/versions/v3.8.0/evidence';D=R/'dist/v3.8.0'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest().upper()
 def read(p):return json.loads(p.read_text(encoding='utf-8-sig'))
 def require(ok,message):
@@ -37,7 +39,12 @@ def main():
  ctest=(W/'implementation/tests-final.log').read_text(encoding='utf-8-sig');require('100% tests passed out of 16' in ctest,'Scoped CTest not complete')
  cleanup=read(W/'cleanup.json');require(cleanup['status']=='PASS' and cleanup['configRestored'] and cleanup['qaRemoved'],'Environment not restored')
  D.mkdir(parents=True);shutil.copy2(setup,D/setup.name)
- for name in ['IMPLEMENTATION.md','TEST_REPORT.md','RELEASE_NOTES.md']:shutil.copy2(R/'docs/v3.8.0'/name,D/name)
+ reports={
+  'IMPLEMENTATION.md':R/'docs/v3.8.0/IMPLEMENTATION.md',
+  'TEST_REPORT.md':R/'docs/testing/archive/v3.8.0/plugin-acceptance/TEST_REPORT.md',
+  'RELEASE_NOTES.md':R/'docs/v3.8.0/RELEASE_NOTES.md',
+ }
+ for name,path in reports.items():shutil.copy2(path,D/name)
  files=subprocess.check_output(['git','ls-files','-z','--cached','--others','--exclude-standard'],cwd=R).decode('utf-8').split('\0')
  prefixes=('src/','data/','tests/','tools/','installer/','cmake/','.github/','docs/v3.8.0/','docs/architecture/')
  fixed={'CMakeLists.txt','README.md','BUILDING.md','LICENSE','AGENTS.md','DEVELOPMENT_STANDARDS.md','.gitignore','docs/v3.4.1/ALGORITHM_PROVENANCE.md'}
@@ -56,7 +63,7 @@ def main():
    if p.is_file() and p.suffix.lower() in {'.json','.log','.png','.txt','.csv','.md','.cmd','.cpp','.hpp','.ps1','.py'} and not p.name.startswith(('native-command','native-answer')):evidence.append((p.relative_to(W).as_posix(),p))
  for p in W.iterdir():
   if p.is_file() and p.suffix.lower() in {'.json','.log','.txt','.cmd'}:evidence.append((p.name,p))
- for p in (R/'work/v380/generators').glob('*'):
+ for p in (W/'generators').glob('*'):
   if p.is_file() and p.suffix.lower() in {'.json','.log','.png','.txt','.md','.cmd'}:evidence.append(('generator-component/'+p.name,p))
  evidence.extend((name,D/name) for name in ['PAYLOAD_MANIFEST.json','TEST_REPORT.md'])
  archive(D/'OBS_Spatial_FX_V3.8.0_Evidence.zip',evidence)

@@ -27,25 +27,19 @@ void set(QDoubleSpinBox*f,double v){if(f){QSignalBlocker b(f);f->setValue(v);if(
 void set(QCheckBox*f,bool v){if(f){QSignalBlocker b(f);f->setChecked(v);}}
 }
 Light& SpatialDock::selectedLight(){int i=lightChoice?lightChoice->currentIndex():0;return i>0&&size_t(i)<=model.extraLights.size()?model.extraLights[size_t(i-1)]:model.light;}
-void SpatialDock::initV2(QFormLayout*imports,QFormLayout*layers,QFormLayout*lights){
-    sceneChoice=new QComboBox;sceneChoice->setObjectName("spatial.scene-choice");imports->insertRow(0,u("当前 OBS 场景"),sceneChoice);
-    sourceList=new QListWidget;sourceList->setObjectName("spatial.scene-sources");sourceList->setMinimumHeight(180);sourceList->setMaximumHeight(240);sourceList->setSpacing(2);sourceList->setToolTip(u("Ctrl / Shift可多选；双击导入。可将同一素材多次导入成独立运动的舞台实例。"));imports->insertRow(1,sourceList);
-    connect(sceneChoice,&QComboBox::currentIndexChanged,this,[this]{if(loading)return;auto*s=obs_get_source_by_uuid(sceneChoice->currentData().toString().toUtf8().constData());if(s){obs_frontend_set_current_scene(s);obs_source_release(s);refreshScene(true);}});
-    sourceList->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    connect(sourceList,&QListWidget::itemSelectionChanged,this,[this]{if(loading)return;auto*source=obs_frontend_get_current_scene();auto*scene=source?obs_scene_from_source(source):nullptr;std::vector<qlonglong> ids;for(auto*i:sourceList->selectedItems())ids.push_back(i->data(Qt::UserRole).toLongLong());if(scene)obs_scene_enum_items(scene,[](obs_scene_t*,obs_sceneitem_t*item,void*opaque){const auto&v=*static_cast<std::vector<qlonglong>*>(opaque);obs_sceneitem_select(item,std::find(v.begin(),v.end(),obs_sceneitem_get_id(item))!=v.end());return true;},&ids);obs_source_release(source);});
-    connect(sourceList,&QListWidget::itemDoubleClicked,this,[this]{importLayers(true);});
+void SpatialDock::initV2(QFormLayout*,QFormLayout*layers,QFormLayout*lights){
     layerName=new QLineEdit;layerName->setObjectName("spatial.layer-name");layers->addRow(u("素材名称"),layerName);
     connect(layerName,&QLineEdit::editingFinished,this,[this]{int r=selectedLayer();if(loading||r<0||size_t(r)>=model.layers.size())return;auto&l=model.layers[size_t(r)];auto*s=obs_get_source_by_uuid(l.sourceUuid.c_str());if(s&&!layerName->text().trimmed().isEmpty()){obs_source_set_name(s,layerName->text().trimmed().toUtf8().constData());l.label=obs_source_get_name(s);}obs_source_release(s);syncLayers();commit();});
     const char*labels[]={"启用此素材","受光","投影","接收阴影","轮廓光","保留默认状态"};
     const char*names[]={"spatial.layer-enabled","spatial.receive-light","spatial.cast-shadow","spatial.receive-shadow","spatial.rim-light","spatial.layer-default-marker"};
     // Five editable processing flags; default state is restored by an action, not a fake toggle.
     for(size_t i=0;i<5;++i){layerFlags[i]=new QCheckBox(u(labels[i]));layerFlags[i]->setObjectName(names[i]);layers->addRow(layerFlags[i]);connect(layerFlags[i],&QCheckBox::toggled,this,[this,i](bool v){int r=selectedLayer();if(loading||r<0||size_t(r)>=model.layers.size())return;auto&l=model.layers[size_t(r)];bool*p[]={&l.enabled,&l.receiveLight,&l.castShadow,&l.receiveShadow,&l.rimLight};*p[i]=v;commit();});}
-    auto explain=[&](int index,const char*description){layerExtra[size_t(index)]->setToolTip(u(description));layerExtra[size_t(index)]->parentWidget()->setToolTip(u(description));};
-    layerExtra[0]=number(layers,"同深度叠放顺序","spatial.depth-order",-1000,1000,1);
-    explain(0,"仅在距相机深度相同时决定遮挡：数值越大越靠前。不同深度请调整 Z；本项不会推近或拉远图层。");
-    layerExtra[2]=number(layers,"景深模糊倍率","spatial.focus-blur",0,4,.1);
-    explain(2,"0：本层不模糊；1：正常；更大：离焦时更模糊。需开启光影处理，并在FX页设置景深强度 > 0；位于焦平面时仍清晰。默认景深强度为 0。");
-    for(size_t i:{size_t(0),size_t(2)})connect(layerExtra[i],&QDoubleSpinBox::valueChanged,this,[this,i](double v){int r=selectedLayer();if(loading||r<0||size_t(r)>=model.layers.size())return;auto&l=model.layers[size_t(r)];if(i==0)l.depthOrder=int(v);else l.focusBlur=v;commit();});
+    focusBlur=number(layers,"景深模糊倍率","spatial.focus-blur",0,4,.1);
+    focusBlur->setToolTip(u("0：本层不模糊；1：正常；更大：离焦时更模糊。需先启用景深。"));
+    connect(focusBlur,&QDoubleSpinBox::valueChanged,this,[this](double v){
+        int r=selectedLayer();if(loading||r<0||size_t(r)>=model.layers.size())return;
+        model.layers[r].focusBlur=v;commit();
+    });
     auto*reset=new QPushButton(u("一键恢复选中素材默认状态"));reset->setObjectName("spatial.reset-layer");layers->addRow(reset);
     connect(reset,&QPushButton::clicked,this,[this]{if(editor){editor->selectLayer(selectedLayer());editor->reset(false);}});
     lightChoice=new QComboBox;lightChoice->setObjectName("spatial.light-choice");lights->insertRow(0,u("灯光列表"),lightChoice);connect(lightChoice,&QComboBox::currentIndexChanged,this,[this]{if(lightColorDialog)lightColorDialog->reject();if(!loading)syncLight();});
@@ -64,8 +58,8 @@ void SpatialDock::initV2(QFormLayout*imports,QFormLayout*layers,QFormLayout*ligh
 }
 void SpatialDock::syncLayerV2(){
     if(!layerName)return;const bool was=loading;loading=true;int r=selectedLayer();bool ok=r>=0&&size_t(r)<model.layers.size();
-    layerName->setEnabled(ok);for(size_t i=0;i<5;++i)layerFlags[i]->setEnabled(ok);for(auto*f:layerExtra)if(f)f->setEnabled(ok);
-    if(ok){const auto&l=model.layers[size_t(r)];QSignalBlocker b(layerName);layerName->setText(QString::fromUtf8(l.label.c_str()));const bool flags[]={l.enabled,l.receiveLight,l.castShadow,l.receiveShadow,l.rimLight};for(size_t i=0;i<5;++i)set(layerFlags[i],flags[i]);set(layerExtra[0],l.depthOrder);set(layerExtra[2],l.focusBlur);}loading=was;syncV380Lighting();
+    layerName->setEnabled(ok);for(size_t i=0;i<5;++i)layerFlags[i]->setEnabled(ok);focusBlur->setEnabled(ok);
+    if(ok){const auto&l=model.layers[size_t(r)];QSignalBlocker b(layerName);layerName->setText(QString::fromUtf8(l.label.c_str()));const bool flags[]={l.enabled,l.receiveLight,l.castShadow,l.receiveShadow,l.rimLight};for(size_t i=0;i<5;++i)set(layerFlags[i],flags[i]);set(focusBlur,l.focusBlur);}loading=was;syncV380Lighting();
 }
 void SpatialDock::syncLight(bool bindings){
     if(!lightChoice)return;const bool was=loading;loading=true;const auto l=evaluateLight(model,lightHandleBase-std::max(0,lightChoice->currentIndex()),toTime(model.timelinePosition),model.playing||model.timelinePreview);
@@ -79,18 +73,9 @@ void SpatialDock::syncLight(bool bindings){
     loading=was;syncV380Lighting();
 }
 void SpatialDock::syncV2(){
-    if(!sceneChoice)return;const bool was=loading;loading=true;set(focusField,model.focusDistance);set(apertureField,model.aperture);
+    if(!lightChoice)return;const bool was=loading;loading=true;set(focusField,model.focusDistance);set(apertureField,model.aperture);
     const int previous=lightChoice->currentIndex();const auto selectedId=lightChoice->currentData().toString();{QSignalBlocker b(lightChoice);lightChoice->clear();lightChoice->addItem(QString::fromUtf8(model.light.label.c_str())+u(model.light.type==2?" / 聚光":model.light.type==1?" / 面光":" / 点光"),QString::fromStdString(model.light.instanceId));for(const auto&l:model.extraLights)lightChoice->addItem(QString::fromUtf8(l.label.c_str())+u(l.type==2?" / 聚光":l.type==1?" / 面光":" / 点光"),QString::fromStdString(l.instanceId));const int same=selectedId.isEmpty()?-1:lightChoice->findData(selectedId);lightChoice->setCurrentIndex(same>=0?same:std::clamp(previous,0,lightChoice->count()-1));}
-    loading=was;syncLight();syncLayerV2();refreshSources();
-}
-void SpatialDock::refreshSources(){
-    if(!sceneChoice)return;const bool was=loading;loading=true;obs_frontend_source_list scenes{};obs_frontend_get_scenes(&scenes);{QSignalBlocker b(sceneChoice);sceneChoice->clear();for(size_t i=0;i<scenes.sources.num;++i){auto*s=scenes.sources.array[i];sceneChoice->addItem(QString::fromUtf8(obs_source_get_name(s)),QString::fromUtf8(obs_source_get_uuid(s)));}sceneChoice->setCurrentIndex(sceneChoice->findData(sceneUuid));}obs_frontend_source_list_free(&scenes);
-    auto*sceneSource=obs_frontend_get_current_scene();auto*scene=sceneSource?obs_scene_from_source(sceneSource):nullptr;
-    struct Entry{qlonglong id;QString name;};std::vector<Entry> entries;
-    if(scene)obs_scene_enum_items(scene,[](obs_scene_t*,obs_sceneitem_t*i,void*p){auto*s=obs_sceneitem_get_source(i);if(std::string(obs_source_get_unversioned_id(s))!=stageId)static_cast<std::vector<Entry>*>(p)->push_back({obs_sceneitem_get_id(i),QString::fromUtf8(obs_source_get_name(s))+(obs_sceneitem_visible(i)?"":" [原项隐藏]")});return true;},&entries);
-    bool changed=sourceList->count()!=int(entries.size());for(int i=0;!changed&&i<sourceList->count();++i)changed=sourceList->item(i)->text()!=entries[size_t(i)].name||sourceList->item(i)->data(Qt::UserRole).toLongLong()!=entries[size_t(i)].id;
-    if(changed){QSignalBlocker b(sourceList);sourceList->clear();for(const auto&e:entries){auto*i=new QListWidgetItem(e.name,sourceList);i->setData(Qt::UserRole,e.id);}}
-    obs_source_release(sceneSource);loading=was;syncV380Lighting();
+    loading=was;syncLight();syncLayerV2();
 }
 void SpatialDock::addLight(int type){
     if(model.extraLights.size()>=3){message(u("最多支持 4 个灯光。"),true);return;}

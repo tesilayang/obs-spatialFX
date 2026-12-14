@@ -10,11 +10,14 @@ namespace {
 double at(const StageModel&m,int o,const char*p,TimeUs t,bool motion){double b=baseValue(m,o,p);const auto&a=objectAnimation(m,o);auto i=a.find(p);double v=motion&&i!=a.end()?i->second.value(t,b):b;if(!motion||o==-2)return v;const auto&id=o==-1?std::string("camera"):m.layers[size_t(o)].instanceId;double offset=presets::motionOffset(m,id,p,t);return std::string(p)=="sx"||std::string(p)=="sy"||std::string(p)=="opacity"?v*(1+offset):v+offset;}
 Vec3 position(const StageModel&m,int o,TimeUs t,bool motion){auto orbit=o==-1?m.cameraOrbit:m.layers[size_t(o)].orbit;const bool insert=o>=0&&m.layers[size_t(o)].assembly.role==SurfaceRole::Insert&&!m.layers[size_t(o)].assembly.parentInstanceId.empty();if(orbit.enabled&&!insert){Vec3 target{at(m,o,"tx",t,motion),at(m,o,"ty",t,motion),at(m,o,"tz",t,motion)};return add(target,rotate({0,0,-at(m,o,"radius",t,motion)},{at(m,o,"pitch",t,motion),at(m,o,"yaw",t,motion),0}));}return {at(m,o,"x",t,motion),at(m,o,"y",t,motion),at(m,o,"z",t,motion)};}
 }
-TimeUs contentEnd(const StageModel&m){TimeUs t=0;for(const auto&o:timelineObjects(m,TimelineScope::RetainedAnimations))t=std::max(t,lastTime(objectAnimation(m,o.handle)));for(const auto&b:m.motionBlocks)if(b.enabled)t=std::max(t,b.end);for(const auto&g:m.geometries)if(g.enabled)t=std::max(t,g.revealStart+g.revealPeriod);return t;}
+TimeUs contentEnd(const StageModel&m){TimeUs t=0;const bool separate=m.program.cards||(!m.program.clips.empty()&&!m.program.usesLegacyClock());for(const auto&o:timelineObjects(m,TimelineScope::RetainedAnimations))if(!separate||o.handle!=-1)t=std::max(t,lastTime(objectAnimation(m,o.handle)));for(const auto&b:m.motionBlocks)if(b.enabled&&(!separate||!b.camera))t=std::max(t,b.end);for(const auto&g:m.geometries)if(g.enabled)t=std::max(t,g.revealStart+g.revealPeriod);return t;}
 Plane effectivePlane(const Layer&l){return l.plane;}
-EvaluatedScene evaluateSceneAt(const StageModel&m,TimeUs t,const std::vector<SourceSize>&sizes,bool motion,double fxSeconds){
+EvaluatedScene evaluateSceneAt(const StageModel&m,TimeUs t,const std::vector<SourceSize>&sizes,bool motion,double fxSeconds,const Camera*liveCamera){
  EvaluatedScene e;e.camera=m.camera;e.camera.position=position(m,-1,t,motion);e.camera.rotation={at(m,-1,"rx",t,motion),at(m,-1,"ry",t,motion),at(m,-1,"rz",t,motion)};e.camera.fov=std::clamp(at(m,-1,"fov",t,motion),10.0,140.0);
- if(m.lookAtTarget)e.camera=lookAt(e.camera,{at(m,-1,"tx",t,motion),at(m,-1,"ty",t,motion),at(m,-1,"tz",t,motion)});if(!m.preview)e.camera={};
+ if(m.lookAtTarget)e.camera=lookAt(e.camera,{at(m,-1,"tx",t,motion),at(m,-1,"ty",t,motion),at(m,-1,"tz",t,motion)});if(liveCamera)e.camera=*liveCamera;
+ else if(!m.program.cards&&!m.program.usesLegacyClock()&&!m.program.clips.empty())e.camera=shotAt(m,t).camera;
+ else if(m.program.cards&&m.program.cue!=1){if(auto*s=m.program.find(m.program.cue))e.camera=evaluateRig(m,s->rig,s->cycle?t%s->cycle:t,false);}
+ if(!m.preview)e.camera={};
  std::vector<AssemblyInput> inputs;inputs.reserve(m.layers.size());
  for(size_t i=0;i<m.layers.size();++i){const auto&l=m.layers[i];TimeUs layerTime=t;double layerFxTime=fxSeconds<0?toSeconds(t):fxSeconds;
   const auto temporalFx=evaluateLayerFx(m,i,layerTime,motion);if(const auto*d=fxDefinition("FX14.0"))if(const auto*f=activeFx(temporalFx,*d))if(f->values[1]>.5){const double fps=std::clamp(f->values[0],1.,60.);layerTime=toTime(std::floor(toSeconds(t)*fps+1e-8)/fps);layerFxTime=std::floor(layerFxTime*fps+1e-8)/fps;}

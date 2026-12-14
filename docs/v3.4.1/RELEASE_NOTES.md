@@ -26,4 +26,4 @@ HTML 包含 15 章说明、95 项 FX 与 474 项参数、111 张真实测试截�
 
 未测整机电功耗，不承诺其他设备和开发机相同能耗或性能。集显/无独显、NVIDIA 实机、互联网推流、数小时稳定性均为 NOT RUN。本次补充文档不包含新的插件构建或运行测试；说明书的真实浏览器离线/交互检查15项通过。
 
-开源许可与算法来源见 LICENSE、`docs/v3.4.1/ALGORITHM_PROVENANCE.md` 和 `data/effects/AA_NOTICES.txt`。
+开源许可与算法来源见 LICENSE、`docs/research/archive/v3.4.1/third-party-algorithms/ALGORITHM_PROVENANCE.md` 和 `data/effects/AA_NOTICES.txt`。

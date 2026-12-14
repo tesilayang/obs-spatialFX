@@ -24,6 +24,11 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QDialogButtonBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+#include <QDialog>
+#include <map>
 #include <QPainter>
 #include <QSaveFile>
 #include <QUuid>
@@ -48,27 +53,74 @@ void SpatialDock::refreshScene(bool force){
         const QString previous=stageUuid;sceneUuid=uuid;lastStageIds=ids;loading=true;stageChoice->clear();for(const auto&s:stages)stageChoice->addItem(s.first,s.second);
         const int index=stageChoice->findData(previous);if(index>=0)stageChoice->setCurrentIndex(index);stageUuid=stageChoice->currentData().toString();loading=false;loadStage();
     }
-    refreshSources();
+
 }
 void SpatialDock::createStage(const StageModel *initial){
     auto*sceneSource=obs_frontend_get_current_scene();auto*scene=sceneSource?obs_scene_from_source(sceneSource):nullptr;if(!scene){obs_source_release(sceneSource);message(tr8("当前场景不可用。"),true);return;}
-    StageModel next=initial?*initial:StageModel{};if(!initial){obs_video_info video{};if(obs_get_video_info(&video)){next.width=video.base_width;next.height=video.base_height;}}
+    StageModel next=initial?*initial:StageModel{};if(!initial){next.flatImport=true;obs_video_info video{};if(obs_get_video_info(&video)){next.width=video.base_width;next.height=video.base_height;}}
     auto*settings=modelData(next);const auto name=uniqueName("Spatial FX Stage");auto*source=obs_source_create(stageId,name.c_str(),settings,nullptr);obs_data_release(settings);
     if(source){auto*item=obs_scene_add(scene,source);if(item){obs_sceneitem_set_order(item,OBS_ORDER_MOVE_TOP);stageUuid=QString::fromUtf8(obs_source_get_uuid(source));obs_frontend_save();}obs_source_release(source);}
-    obs_source_release(sceneSource);refreshScene(true);message(source?tr8("空间舞台已建立；选择原有源后导入。") :tr8("无法创建舞台。"),!source);
+    obs_source_release(sceneSource);refreshScene(true);message(source?tr8("舞台已建立，点击「＋ 导入图层」选择素材。") :tr8("无法创建舞台。"),!source);
 }
-void SpatialDock::importLayers(bool selected){
-    if(stageUuid.isEmpty()){createStage();if(stageUuid.isEmpty()){message(tr8("无法创建空间舞台。"),true);return;}}
-    auto*sceneSource=obs_frontend_get_current_scene();auto*scene=sceneSource?obs_scene_from_source(sceneSource):nullptr;if(!scene){obs_source_release(sceneSource);return;}
-    struct SceneItem {int64_t id;std::string uuid;};std::vector<SceneItem> stack;
-    obs_scene_enum_items(scene,[](obs_scene_t*,obs_sceneitem_t*item,void*p){auto*s=obs_sceneitem_get_source(item);if(std::string(obs_source_get_unversioned_id(s))!=stageId)static_cast<std::vector<SceneItem>*>(p)->push_back({obs_sceneitem_get_id(item),obs_source_get_uuid(s)});return true;},&stack);
-    struct Context {StageModel *model;bool selected;size_t added=0,skipped=0,index=0;std::string sceneUuid;const std::vector<SceneItem>*stack;};
-    Context ctx{&model,selected,0,0,0,obs_source_get_uuid(sceneSource),&stack};
+void SpatialDock::importLayers(){
+    if(stageUuid.isEmpty()){createStage();if(stageUuid.isEmpty())return;}
+    const auto stage=stageUuid;
+    const size_t remaining=model.layers.size()>=32?0:32-model.layers.size();
+    if(!remaining){message(tr8("已达 32 层上限，请先移除图层。"),true);return;}
+    struct SceneItem {int64_t id;std::string uuid;QString label;bool video;QString type;};
+    using Items=std::vector<SceneItem>;
+    auto collect=[](obs_scene_t*scene){
+        Items items;
+        obs_scene_enum_items(scene,[](obs_scene_t*,obs_sceneitem_t*item,void*p){
+            auto*s=obs_sceneitem_get_source(item);const std::string type=obs_source_get_unversioned_id(s);
+            if(type==stageId)return true;
+            bool video=type!="scene"&&type!="group"&&obs_source_get_type(s)==OBS_SOURCE_TYPE_INPUT&&(obs_source_get_output_flags(s)&OBS_SOURCE_VIDEO);
+            static_cast<Items*>(p)->push_back({obs_sceneitem_get_id(item),obs_source_get_uuid(s),QString::fromUtf8(obs_source_get_name(s)),video,QString::fromUtf8(obs_source_get_display_name(type.c_str()))});return true;
+        },&items);return items;
+    };
+    auto*sceneSource=obs_frontend_get_current_scene();auto*scene=sceneSource?obs_scene_from_source(sceneSource):nullptr;
+    if(!scene){obs_source_release(sceneSource);message(tr8("当前场景不可用。"),true);return;}
+    const std::string owner=obs_source_get_uuid(sceneSource);
+    auto stack=collect(scene);obs_source_release(sceneSource);
+    QDialog dialog(this);dialog.setWindowTitle(tr8("选择要导入的图层"));dialog.setObjectName("spatial.import-dialog390");
+    auto*layout=new QVBoxLayout(&dialog);auto*hint=new QLabel;hint->setWordWrap(true);layout->addWidget(hint);
+    auto*all=new QCheckBox(tr8("全选可用素材"));layout->addWidget(all);
+    auto*list=new QListWidget;list->setObjectName("spatial.import-list390");layout->addWidget(list);
+    int available=0;
+    for(auto it=stack.rbegin();it!=stack.rend();++it){
+        const auto count=std::count_if(model.layers.begin(),model.layers.end(),[&](const Layer&l){return l.sceneUuid==owner&&l.itemId==it->id&&l.sourceUuid==it->uuid;});
+        auto*row=new QListWidgetItem(it->label+" · "+it->type,list);
+        if(!it->video){row->setText(it->label+tr8(" · 不支持组、场景或纯音频"));row->setFlags(Qt::NoItemFlags);continue;}
+        if(count)row->setText(row->text()+tr8(" · 已导入 %1 个实例").arg(count));
+        row->setCheckState(Qt::Unchecked);++available;
+    }
+    auto*buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout->addWidget(buttons);
+    auto*ok=buttons->button(QDialogButtonBox::Ok);ok->setObjectName("spatial.import-confirm390");buttons->button(QDialogButtonBox::Cancel)->setText(tr8("取消"));
+    auto update=[&]{int count=0;for(int i=0;i<list->count();++i)count+=list->item(i)->checkState()==Qt::Checked;
+        hint->setText(!available?tr8("请先在 OBS 添加画面素材，再重新打开此列表。"):tr8("可多选，剩余 %1 层。导入后原场景项会隐藏。").arg(remaining));
+        if(size_t(count)>remaining)hint->setText(tr8("已超出 32 层上限，请取消勾选 %1 项。").arg(size_t(count)-remaining));
+        ok->setText(tr8("导入所选（%1）").arg(count));ok->setEnabled(count>0&&size_t(count)<=remaining);
+        QSignalBlocker block(all);all->setChecked(count>0&&count==available);
+    };
+    connect(list,&QListWidget::itemChanged,&dialog,update);
+    connect(all,&QCheckBox::clicked,&dialog,[&](bool on){QSignalBlocker block(list);for(int i=0;i<list->count();++i)if(list->item(i)->flags()&Qt::ItemIsEnabled)list->item(i)->setCheckState(on?Qt::Checked:Qt::Unchecked);update();});
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    update();dialog.resize(385,370);if(dialog.exec()!=QDialog::Accepted)return;
+    std::map<int64_t,std::string> chosen;
+    for(int i=0;i<list->count();++i)if(list->item(i)->checkState()==Qt::Checked){const auto&it=stack[stack.size()-1-i];chosen.emplace(it.id,it.uuid);}
+    if(chosen.empty())return;
+    sceneSource=obs_frontend_get_current_scene();scene=sceneSource?obs_scene_from_source(sceneSource):nullptr;
+    if(!scene||stage!=stageUuid||owner!=obs_source_get_uuid(sceneSource)||model.layers.size()+chosen.size()>32){
+        obs_source_release(sceneSource);message(tr8("场景、舞台或可用容量已改变，请重新选择。"),true);return;
+    }
+    stack=collect(scene);StageModel next=model;
+    struct Context {StageModel *model;const std::map<int64_t,std::string>*chosen;size_t added=0,skipped=0,index=0;std::string sceneUuid;const Items*stack;std::string last;};
+    Context ctx{&next,&chosen,0,0,0,owner,&stack,{}};
     obs_scene_enum_items(scene,[](obs_scene_t*,obs_sceneitem_t*item,void*opaque){
         auto&ctx=*static_cast<Context*>(opaque);auto*source=obs_sceneitem_get_source(item);const std::string id=obs_source_get_unversioned_id(source);if(id==stageId)return true;
-        const size_t rank=ctx.index++;if(ctx.selected&&!obs_sceneitem_selected(item))return true;
-        if(id=="scene"||id=="group"||obs_source_get_type(source)!=OBS_SOURCE_TYPE_INPUT||!(obs_source_get_output_flags(source)&OBS_SOURCE_VIDEO)){++ctx.skipped;return true;}
+        const size_t rank=ctx.index++;
         const std::string uuid=obs_source_get_uuid(source);const auto itemId=obs_sceneitem_get_id(item);
+        const auto pick=ctx.chosen->find(itemId);if(pick==ctx.chosen->end()||pick->second!=uuid||rank>=ctx.stack->size()||!ctx.stack->at(rank).video)return true;
         int instanceNumber=1;bool originalVisible=obs_sceneitem_visible(item);for(const auto&existing:ctx.model->layers)if(existing.sourceUuid==uuid&&existing.itemId==itemId&&existing.sceneUuid==ctx.sceneUuid){instanceNumber=std::max(instanceNumber,existing.instanceNumber+1);originalVisible=existing.originalVisible;}
         if(ctx.model->layers.size()>=32){++ctx.skipped;return true;}
         obs_transform_info transform{};obs_sceneitem_get_info2(item,&transform);obs_sceneitem_crop crop{};obs_sceneitem_get_crop(item,&crop);
@@ -85,18 +137,38 @@ void SpatialDock::importLayers(bool selected){
         const auto layout=sourceLayout(w,h,t);const auto offset=rotate({layout.x,layout.y,0},{0,0,transform.rot});
         const double cw=layout.width,ch=layout.height,scaleX=layout.scaleX,scaleY=layout.scaleY;
         const double screenX=transform.pos.x+offset.x,screenY=transform.pos.y+offset.y;
-        std::vector<ImportDepthAnchor> anchors;
-        const auto evaluated=evaluateSceneAt(*ctx.model,0,{},false);
-        for(size_t i=0;i<ctx.model->layers.size();++i){const auto&existing=ctx.model->layers[i];if(existing.sceneUuid!=ctx.sceneUuid)continue;
-            const auto found=std::find_if(ctx.stack->begin(),ctx.stack->end(),[&](const SceneItem&s){return s.id==existing.itemId&&s.uuid==existing.sourceUuid;});
-            if(found!=ctx.stack->end())anchors.push_back({size_t(found-ctx.stack->begin()),ctx.model->camera.position.z+inverseRotate(sub(evaluated.world[i].plane.position,ctx.model->camera.position),ctx.model->camera.rotation).z});
+        size_t insertAt=ctx.model->layers.size();
+        Camera reference{};double depth=0;
+        if(ctx.model->flatImport){
+            // OBS enumerates back to front. Insert before the closest lower neighbour;
+            // never sort previously edited rows or sample a moving camera.
+            size_t distance=SIZE_MAX;
+            for(size_t i=0;i<ctx.model->layers.size();++i){
+                const auto&other=ctx.model->layers[i];if(other.sceneUuid!=ctx.sceneUuid)continue;
+                auto found=std::find_if(ctx.stack->begin(),ctx.stack->end(),[&](const SceneItem&v){return v.id==other.itemId&&v.uuid==other.sourceUuid;});
+                if(found==ctx.stack->end())continue;
+                const auto otherRank=size_t(found-ctx.stack->begin());
+                if(otherRank<=rank&&rank-otherRank<distance){distance=rank-otherRank;insertAt=i;}
+            }
+        }else{
+            reference=ctx.model->camera;std::vector<ImportDepthAnchor> anchors;
+            const auto evaluated=evaluateSceneAt(*ctx.model,0,{},false);
+            for(size_t i=0;i<ctx.model->layers.size();++i){const auto&existing=ctx.model->layers[i];if(existing.sceneUuid!=ctx.sceneUuid)continue;
+                const auto found=std::find_if(ctx.stack->begin(),ctx.stack->end(),[&](const SceneItem&s){return s.id==existing.itemId&&s.uuid==existing.sourceUuid;});
+                if(found!=ctx.stack->end())anchors.push_back({size_t(found-ctx.stack->begin()),reference.position.z+inverseRotate(sub(evaluated.world[i].plane.position,reference.position),reference.rotation).z});
+            }
+            depth=importDepth(rank,ctx.stack->size(),anchors,reference.position.z+20);
         }
-        const double depth=importDepth(rank,ctx.stack->size(),anchors,ctx.model->camera.position.z+20);
-        l.plane=importPlane(screenX,screenY,cw,ch,scaleX,scaleY,transform.rot,depth,ctx.model->camera,ctx.model->width,ctx.model->height);
+        l.plane=importPlane(screenX,screenY,cw,ch,scaleX,scaleY,transform.rot,depth,reference,ctx.model->width,ctx.model->height);
         l.defaultPlane=l.plane;l.hasDefault=true;l.depthOrder=int(ctx.model->layers.size());
-        ctx.model->layers.push_back(l);obs_sceneitem_set_visible(item,false);++ctx.added;return true;
+        ctx.last=l.instanceId;ctx.model->layers.insert(ctx.model->layers.begin()+ptrdiff_t(insertAt),std::move(l));++ctx.added;return true;
     },&ctx);
-    obs_source_release(sceneSource);syncLayers();syncV2();if(ctx.added&&editor){editor->selectLayer(int(model.layers.size())-1);editor->seek(0);}commit();refreshSources();message(QString::fromUtf8("已导入 %1 项；跳过 %2 项。支持窗口捕捉、裁剪、边界与镜像；未就绪源将自动等待。").arg(ctx.added).arg(ctx.skipped));
+    obs_source_release(sceneSource);
+    if(ctx.added!=chosen.size()){message(tr8("选中的素材已改变，请重新打开列表。未导入任何图层。"),true);return;}
+    const auto last=std::find_if(next.layers.begin(),next.layers.end(),[&](const Layer&l){return l.instanceId==ctx.last;});
+    const int selected=int(last-next.layers.begin());
+    next.timelinePosition=0;editor->applyDocument(next);editor->selectLayer(selected);editor->seek(0);syncLayers();syncV2();
+    message(tr8("已导入 %1 个图层。选中图层可调整位置和大小，按 Delete 可移除。").arg(ctx.added));
 }
 void SpatialDock::restoreLayer(const Layer&layer){
     auto*sceneSource=obs_get_source_by_uuid(layer.sceneUuid.c_str());if(!sceneSource)return;auto*scene=obs_scene_from_source(sceneSource);

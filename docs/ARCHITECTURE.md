@@ -35,4 +35,4 @@ OBS 便携模式主动跳过 ProgramData 扫描（官方 OBS32 frontend/widgets/
 - installer/setup.cpp、setup.rc.in：自包含安装器、资源、便携启动与卸载。
 - tests/obs_qa_driver.cpp：独立 QA 模块，永不打包。
 
-官方 API 的对应源码基线为 third_party/obs-studio-32.0.0；依赖提交和 SHA256 见 tools/dependencies.json。测试证据和未覆盖平台见 TEST_REPORT.md。
+官方 API 的对应源码基线为 `shared/toolchain/third_party/obs-studio-32.0.0`；依赖提交和 SHA256 见 `tools/dependencies.json` 与 `shared/assets-manifest.json`。测试证据和未覆盖平台见 `docs/testing/archive/`。

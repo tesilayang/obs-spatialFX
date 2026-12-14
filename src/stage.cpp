@@ -71,6 +71,14 @@ struct Stage {
     gs_effect_t *effect=nullptr;gs_vertbuffer_t *vertices=nullptr;gs_texture_t *white=nullptr;gs_texrender_t *composite=nullptr;
     std::array<gs_texrender_t*,4>lightAtlases{};std::array<uint64_t,4>atlasKeys{};uint64_t atlasBuilds=0;uint32_t vertexCount=4;bool triangles=false;bool occlusionOverflowLogged=false;
     std::string effectSource;uint64_t shadowAllocations=0,shadowPasses=0,shadowFailures=0;
+    std::string loadNotice; // UI only; never written back to a scene or preset
+    CameraDirector director;
+    // Share the existing reader lifetime. Only the UI writer retires preview poses.
+    std::atomic<Camera*> previewPose{nullptr};
+    std::vector<std::unique_ptr<Camera>> retiredPoses;
+    uint32_t visibleCamera=1; // video thread only
+    std::atomic<uint32_t> cameraId{1},nextCamera{0};std::atomic<double> cameraTime{0},remaining{0};std::atomic<bool> waiting{false};
+    uint64_t cutEpoch=0;
     bool effectAttempted=false;uint64_t lastToken=UINT64_MAX;double elapsed=0;
     std::atomic<uint64_t> renders{0},renderNanoseconds{0},textureAllocations{0},fxAllocations{0},fxPasses{0},fxFailures{0};
     std::atomic<uint32_t> missing{0};std::atomic<double> timeline{0},effectTime{0};std::atomic<bool> ready{false};
@@ -120,7 +128,10 @@ void applySettings(void *data,obs_data_t *settings){
         }
         const auto newIds=activeIds(next.get());
         if(old)for(const auto &id:oldIds)if(!newIds.count(id)){auto *source=obs_get_source_by_uuid(id.c_str());if(source){obs_source_remove_active_child(s.owner,source);obs_source_release(source);}}
-        s.clockPosition.store(next->model.timelinePosition);s.clockPlaying.store(next->model.playing);s.clockPreview.store(next->model.timelinePreview);s.clockToken.store(next->model.playToken);s.width.store(next->model.width);s.height.store(next->model.height);
+        // A camera edit carries the UI's sampled playhead, not a new clock origin.
+        if(!old||!s.clockPlaying.load()||!next->model.playing||s.clockToken.load()!=next->model.playToken)
+            s.clockPosition.store(next->model.timelinePosition);
+        s.clockPlaying.store(next->model.playing);s.clockPreview.store(next->model.timelinePreview);s.clockToken.store(next->model.playToken);s.width.store(next->model.width);s.height.store(next->model.height);
         old=s.published.exchange(next.release());if(old)s.retired.push_back(old);reclaim(s);
     } catch(const std::exception &error){blog(LOG_ERROR,"[SpatialFX] update rejected: %s",error.what());}
 }
@@ -227,7 +238,35 @@ void render(void *data,gs_effect_t*){
     const auto effectClock=s.effectClock.update(frame,std::max(0.0,frameTime-s.effectEpoch),time,evaluate,s.clockPlaying.load(),m.animationSpeed,s.clockToken.load(),start);
     const double fxTime=effectClock.elapsed;
     s.effectTime.store(fxTime);
-    const auto evaluated=evaluateSceneAt(m,toTime(time),sourceSizes,evaluate,fxTime);const auto camera=evaluated.camera;
+    const bool directed=m.program.hold||m.program.cards||(!m.program.usesLegacyClock()&&!m.program.clips.empty());
+    CameraFrame shot;
+    if(m.program.usesLegacyClock())shot.position=time;
+    if(directed){
+        std::optional<double> mediaTime;bool mediaPlaying=false;
+        if(m.mediaLinked&&read.value->media){
+            auto*media=read.value->media->get();if(media){
+                const auto state=obs_source_media_get_state(media);mediaPlaying=state==OBS_MEDIA_STATE_PLAYING;
+                if(mediaPlaying||state==OBS_MEDIA_STATE_PAUSED)mediaTime=obs_source_media_get_time(media)/1000.;
+                obs_source_release(media);
+            }
+        }
+        // The stage may have wrapped several times before the last pause. Its
+        // displayed position cannot reconstruct the camera phase on resume.
+        const auto raw=mediaTime?std::max(0.,*mediaTime+m.mediaOffset):toSeconds(m.program.cursor)+s.elapsed*m.animationSpeed;
+        shot=s.director.frame(m,frameTime,raw,s.clockPlaying.load(),mediaTime,mediaPlaying);
+    }
+    s.cameraId.store(shot.id);
+    const auto *preview=s.previewPose.load();
+    if(preview)shot.cover=0;
+    const auto visible=preview?0u:(shot.imageId?shot.imageId:shot.id);
+    if(s.visibleCamera!=visible){
+        const auto*target=m.program.find(shot.id);
+        if(!target||target->transition!=3||!target->ms)++s.cutEpoch;
+        s.visibleCamera=visible;
+    }
+    s.nextCamera.store(shot.next);s.remaining.store(shot.remaining);s.cameraTime.store(shot.position);s.waiting.store(shot.waiting);
+    const uint64_t historyEpoch=effectClock.epoch+s.cutEpoch;
+    const auto evaluated=evaluateSceneAt(m,toTime(time),sourceSizes,evaluate,fxTime,preview?preview:(directed?&shot.camera:nullptr));const auto camera=evaluated.camera;
     const auto widescreen=stageWidescreen(m,&evaluated,toTime(time));
     auto drawOutput=[&]{
         gs_blend_state_push();gs_enable_blending(true);gs_blend_function(GS_BLEND_ONE,GS_BLEND_INVSRCALPHA);flatGeometry(s,m.width,m.height);
@@ -236,6 +275,7 @@ void render(void *data,gs_effect_t*){
         }
         vec4param(s.effect,"output_transform",widescreen.enabled?evaluated.outputScaleX:1,widescreen.enabled?evaluated.outputScaleY:1,widescreen.enabled?widescreen.visibleFraction:1,widescreen.transparent?1:0);
         scalar(s.effect,"widescreen_amount",widescreen.enabled?widescreen.amount:0);scalar(s.effect,"opacity",evaluated.outputOpacity);
+        vec4param(s.effect,"camera_cover",shot.white?1.:0.,shot.white?1.:0.,shot.white?1.:0.,shot.cover);
         draw(s,gs_texrender_get_texture(s.composite),4);gs_load_vertexbuffer(nullptr);gs_blend_state_pop();
     };
     // OBS may request this same output frame again for another view. Submitting
@@ -282,9 +322,9 @@ void render(void *data,gs_effect_t*){
         }
         obs_source_release(source);if(!gs_texrender_get_texture(cache.texture)){++missing;continue;}
         raw[i]=gs_texrender_get_texture(cache.texture);
-        FxRenderContext sampling;sampling.frame=frame;sampling.elapsed=fxTime;sampling.historyEpoch=effectClock.epoch;sampling.advanceHistory=effectClock.advance;
+        FxRenderContext sampling;sampling.frame=frame;sampling.elapsed=fxTime;sampling.historyEpoch=historyEpoch;sampling.advanceHistory=effectClock.advance;
         raw[i]=s.fx->prepareSource(l,raw[i],sampling);
-        if(const auto*d=fxDefinition("FX14.0"))if(const auto*f=activeFx(l.fx,*d))contentKeys[i]=uint64_t(std::floor(fxTime*std::clamp(f->values[0],1.,60.)))^(effectClock.epoch*0x9e3779b97f4a7c15ULL);
+        if(const auto*d=fxDefinition("FX14.0"))if(const auto*f=activeFx(l.fx,*d))contentKeys[i]=uint64_t(std::floor(fxTime*std::clamp(f->values[0],1.,60.)))^(historyEpoch*0x9e3779b97f4a7c15ULL);
 
         if(!l.visible||!l.enabled||l.opacity<=0)continue;
         drawLayers[i]=l;
@@ -306,9 +346,9 @@ void render(void *data,gs_effect_t*){
     for(size_t i=0;i<s.motion.size();++i)if(!drawn[i])s.motion[i]={};
     for(size_t n=0;n<count;++n){const auto i=order[n];auto&motion=s.motion[i];auto center=project(planes[i].position,camera,m.width,m.height);
       if(motion.instance!=m.layers[i].instanceId){motion={};motion.instance=m.layers[i].instanceId;}
-      if(motion.frame!=frame){motion.previous=motion.current;motion.valid=motion.frame!=0&&motion.epoch==effectClock.epoch;motion.current=center;motion.frame=frame;motion.epoch=effectClock.epoch;}
+      if(motion.frame!=frame){motion.previous=motion.current;motion.valid=motion.frame!=0&&motion.epoch==historyEpoch;motion.current=center;motion.frame=frame;motion.epoch=historyEpoch;}
       FxRenderContext context;context.normalTexture=normalTextures[i];context.frame=frame;context.elapsed=fxTime;context.width=s.cache[i].width;context.height=s.cache[i].height;context.position=planes[i].position;
-      context.historyEpoch=effectClock.epoch;context.advanceHistory=effectClock.advance;context.timelineClock=evaluate;
+      context.historyEpoch=historyEpoch;context.advanceHistory=effectClock.advance;context.timelineClock=evaluate;
       context.sourceWidth=sourceWidths[i];context.sourceHeight=sourceHeights[i];
       context.right=multiply(rotate({1,0,0},planes[i].rotation),sourceWidths[i]*planes[i].scaleX);context.down=multiply(rotate({0,1,0},planes[i].rotation),sourceHeights[i]*planes[i].scaleY);context.normal=rotate({0,0,-1},planes[i].rotation);
       context.cameraPosition=camera.position;context.uvCenterX=.5+double(drawLayers[i].cropLeft-drawLayers[i].cropRight)/(2*sourceWidths[i]);context.uvCenterY=.5+double(drawLayers[i].cropTop-drawLayers[i].cropBottom)/(2*sourceHeights[i]);
@@ -343,7 +383,7 @@ void render(void *data,gs_effect_t*){
     }
     const auto generators=s.particles->render(m.generators,generatorOpacity,toTime(fxTime),evaluated.surfaces,camera,evaluate);
     obs_video_info outputInfo{};double outputFps=60;if(obs_get_video_info(&outputInfo)&&outputInfo.fps_den)outputFps=double(outputInfo.fps_num)/outputInfo.fps_den;
-    s.echoes->beginFrame(frame,effectClock.epoch,effectClock.advance,fxTime,outputFps);
+    s.echoes->beginFrame(frame,historyEpoch,effectClock.advance,fxTime,outputFps);
     std::vector<EchoCapture>echoCaptures;std::vector<EchoDrawable>echoes;std::vector<size_t>echoOwners;
     for(size_t n=0;n<count;++n){const auto i=order[n];const auto&l=drawLayers[i];for(const auto&f:l.fx.effects)if(f.id=="FX01.7"&&f.values[4]<.5&&fxEnabled(l.fx,f)){
       EchoCapture c;c.instanceId=l.instanceId+"."+f.instanceId;c.sourceId=l.sourceUuid;c.texture=textures[i]?textures[i]:raw[i];c.plane=planes[i];c.width=widths[i]+2*paddingX[i];c.height=heights[i]+2*paddingY[i];c.opacity=l.opacity;const double sw=sourceWidths[i]+2*paddingX[i],sh=sourceHeights[i]+2*paddingY[i];c.uv={double(l.cropLeft)/sw,double(l.cropTop)/sh,1-double(l.cropRight)/sw,1-double(l.cropBottom)/sh};c.effect=&f;
@@ -452,7 +492,7 @@ void render(void *data,gs_effect_t*){
     const auto echoBindings=s.echoComposite->prepare(requests,realSurfaces,camera);
     gs_ortho(0,float(m.width),0,float(m.height),-100,100);gs_enable_depth_test(true);gs_depth_function(GS_LEQUAL);
     std::vector<SurfacePolygon>polygons;polygons.reserve(count+evaluated.geometries.size()+4);
-    for(size_t n=0;n<count;++n){const auto i=order[n];const int depthOrder=drawLayers[i].depthOrder;
+    for(size_t n=0;n<count;++n){const auto i=order[n];const int depthOrder=m.flatImport?m.rowPriority(i):drawLayers[i].depthOrder;
         // The BSP sorts coplanar surfaces stably. Insert this owner's trail
         // immediately behind it, including when its authored order is negative.
         for(size_t j=0;j<echoes.size();++j)if(echoOwners[j]==i){const auto&e=echoes[j];polygons.push_back(surfaceQuad(j,5,depthOrder,corners(e.plane,e.width,e.height)));}
@@ -504,6 +544,7 @@ void destroy(void *data){
     auto *s=static_cast<Stage*>(data);auto *snapshot=s->published.exchange(nullptr);
     // OBS has detached this source before destroy; callbacks/readers have completed.
     obs_enter_graphics();for(auto*atlas:s->lightAtlases)gs_texrender_destroy(atlas);s->fx.reset();s->graphics.reset();s->normals.reset();s->particles.reset();s->echoes.reset();s->echoComposite.reset();for(auto &cache:s->cache)gs_texrender_destroy(cache.texture);for(auto&owner:s->echoOwnerCache)gs_texrender_destroy(owner.texture);gs_vertexbuffer_destroy(s->vertices);gs_effect_destroy(s->effect);gs_texture_destroy(s->white);gs_texrender_destroy(s->composite);obs_leave_graphics();
+    delete s->previewPose.load();
     delete snapshot;for(auto *old:s->retired)delete old;
     blog(LOG_INFO,"[SpatialFX] stage destroyed; renders=%llu cached_texture_allocations=%llu",(unsigned long long)s->renders.load(),(unsigned long long)s->textureAllocations.load());delete s;
 }
@@ -512,7 +553,12 @@ void loaded(void *data,obs_data_t*){
     obs_queue_task(OBS_TASK_UI,[](void *opaque){auto *weak=static_cast<obs_weak_source_t*>(opaque);auto *source=obs_weak_source_get_source(weak);
         if(source&&!obs_source_removed(source)){
             auto *privateSettings=obs_source_get_private_settings(source);auto *saved=obs_data_get_obj(privateSettings,"spatial_fx_model");
-            auto *upgraded=saved?modelData(readModel(saved)):stageGetSettings(source);const auto restored=readModel(upgraded);stageApplySettings(source,upgraded);
+            auto *input=saved?saved:stageGetSettings(source);
+            const auto restored=readModel(input);
+            if(!saved)obs_data_release(input);
+            if(auto *stage=static_cast<Stage*>(obs_obj_get_data(source));stage&&!restored.migrationNotice.empty())
+                stage->loadNotice=restored.migrationNotice;
+            auto *upgraded=modelData(restored);stageApplySettings(source,upgraded);
             obs_data_release(upgraded);obs_data_release(saved);obs_data_release(privateSettings);
             if(restored.documentError.empty())blog(LOG_INFO,"[SpatialFX] private schema7 scene model restored");else blog(LOG_WARNING,"[SpatialFX] saved scene rejected: %s",restored.documentError.c_str());
         }obs_source_release(source);obs_weak_source_release(weak);
@@ -523,13 +569,18 @@ void *create(obs_data_t *settings,obs_source_t *source){
     // Load source text during creation; video_render only compiles cached text.
     char*path=obs_module_file("effects/spatial.effect");char*code=path?os_quick_read_utf8_file(path):nullptr;
     if(code){s->effectSource=code;const auto at=s->effectSource.find("float4 PSDefault(");if(at!=std::string::npos)s->effectSource.insert(at,echoCompositeShader());}bfree(code);bfree(path);
-    s->owner=source;applySettings(s,settings);auto *privateSettings=obs_source_get_private_settings(source);auto *copy=modelData(readModel(settings));obs_data_set_obj(privateSettings,"spatial_fx_model",copy);obs_data_release(copy);obs_data_release(privateSettings);
+    s->owner=source;applySettings(s,settings);auto *privateSettings=obs_source_get_private_settings(source);const auto initial=readModel(settings);s->loadNotice=initial.migrationNotice;auto *copy=modelData(initial);obs_data_set_obj(privateSettings,"spatial_fx_model",copy);obs_data_release(copy);obs_data_release(privateSettings);
     auto *handler=obs_source_get_proc_handler(source);proc_handler_add(handler,"void spatial_fx_get_metrics(out int fx_allocations, out int fx_passes, out int fx_failures, out int renders, out float render_ms)",procMetrics,s);proc_handler_add(handler,"void spatial_fx_set_state(in ptr settings)",procSetState,s);proc_handler_add(handler,"void spatial_fx_get_state(out ptr settings)",procGetState,s);return s;
 }
 }
-obs_data_t *stageGetSettings(obs_source_t *source){
+obs_data_t *stageGetSettings(obs_source_t *source,std::string *loadNotice){
     if(!source||obs_source_removed(source))return obs_data_create();auto *stage=static_cast<Stage*>(obs_obj_get_data(source));if(!stage)return obs_data_create();
-    Read read(*stage);if(!read.value)return obs_data_create();auto m=read.value->model;m.timelinePosition=stage->clockPosition.load();m.playing=stage->clockPlaying.load();m.timelinePreview=stage->clockPreview.load();m.playToken=stage->clockToken.load();return modelData(m);
+    Read read(*stage);if(!read.value)return obs_data_create();auto m=read.value->model;
+    if(loadNotice){
+        *loadNotice=stage->loadNotice.empty()?m.migrationNotice:stage->loadNotice;
+        stage->loadNotice.clear();
+    }
+    m.timelinePosition=stage->clockPosition.load();m.playing=stage->clockPlaying.load();m.timelinePreview=stage->clockPreview.load();m.playToken=stage->clockToken.load();return modelData(m);
 }
 void stageApplyClock(obs_source_t*source,double time,bool playing,bool preview,uint64_t token){
     if(!source||obs_source_removed(source)||std::string(obs_source_get_unversioned_id(source))!=stageId)return;auto*s=static_cast<Stage*>(obs_obj_get_data(source));if(!s)return;
@@ -545,6 +596,12 @@ void stageApplySettings(obs_source_t *source,obs_data_t *settings){
     auto *privateSettings=obs_source_get_private_settings(source);auto *copy=obs_data_create();obs_data_apply(copy,settings);
     obs_data_set_obj(privateSettings,"spatial_fx_model",copy);applySettings(stage,copy);obs_data_release(copy);obs_data_release(privateSettings);
 }
+void stagePreviewCamera(obs_source_t*source,const Camera*pose){
+    if(!source||obs_source_removed(source)||std::string(obs_source_get_unversioned_id(source))!=stageId)return;
+    auto*s=static_cast<Stage*>(obs_obj_get_data(source));if(!s)return;
+    if(auto*old=s->previewPose.exchange(pose?new Camera(*pose):nullptr))s->retiredPoses.emplace_back(old);
+    if(!s->readers.load())s->retiredPoses.clear();
+}
 void stagePreviewSettings(obs_source_t *source,obs_data_t *settings){
     if(!source||!settings||obs_source_removed(source)||std::string(obs_source_get_unversioned_id(source))!=stageId)return;
     auto*stage=static_cast<Stage*>(obs_obj_get_data(source));if(stage)applySettings(stage,settings);
@@ -552,7 +609,7 @@ void stagePreviewSettings(obs_source_t *source,obs_data_t *settings){
 StageStats stageStats(obs_source_t *source){
     if(!source||std::string(obs_source_get_unversioned_id(source))!=stageId)return {};
     auto *s=static_cast<Stage*>(obs_obj_get_data(source));if(!s)return {};
-    return {s->renders.load(),s->renderNanoseconds.load(),s->textureAllocations.load(),s->missing.load(),s->timeline.load(),s->ready.load(),s->fxAllocations.load(),s->fxPasses.load(),s->fxFailures.load(),s->effectTime.load()};
+    return {s->renders.load(),s->renderNanoseconds.load(),s->textureAllocations.load(),s->missing.load(),s->timeline.load(),s->ready.load(),s->fxAllocations.load(),s->fxPasses.load(),s->fxFailures.load(),s->effectTime.load(),s->cameraId.load(),s->nextCamera.load(),s->cameraTime.load(),s->remaining.load(),s->waiting.load()};
 }
 }
 void register_spatial_stage(){

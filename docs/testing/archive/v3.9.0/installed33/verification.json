@@ -1,0 +1,342 @@
+{
+  "version": "3.9.0",
+  "batch": "finish-20261214-164141-8c1dca5120b3433c9382396b41ba83ef",
+  "status": "PASS",
+  "dllSha256": "e417cf4b88b3e04bac39f3639d3d1b7b25e37846d1480e32ecfd79faddacb98e",
+  "installerSha256": "a73eb4bddd0ca9d79c37c316862da396c02c64899434a61f6829b6fcf4c3384c",
+  "checks": [
+    {
+      "name": "add image fixture",
+      "pass": true
+    },
+    {
+      "name": "add image fixture",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.create-stage",
+      "pass": true
+    },
+    {
+      "name": "no manual priority or legacy bulk import",
+      "pass": true
+    },
+    {
+      "name": "lighting guide and collapsed advanced fields",
+      "pass": true
+    },
+    {
+      "name": "lighting guide follows master switch",
+      "pass": true
+    },
+    {
+      "name": "assembly collapsed for 2D workflow",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.import-layers390",
+      "pass": true
+    },
+    {
+      "name": "cancelled checked import leaves stage empty",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.import-layers390",
+      "pass": true
+    },
+    {
+      "name": "selection required",
+      "pass": true
+    },
+    {
+      "name": "two common-plane layers, row zero in front",
+      "pass": true
+    },
+    {
+      "name": "GPU readback of plugin output",
+      "pass": true
+    },
+    {
+      "name": "top row pixel: #0000ff",
+      "pass": true
+    },
+    {
+      "name": "two common-plane layers, row zero in front",
+      "pass": true
+    },
+    {
+      "name": "GPU readback of plugin output",
+      "pass": true
+    },
+    {
+      "name": "top row pixel: #ff0000",
+      "pass": true
+    },
+    {
+      "name": "Delete defaults to cancel",
+      "pass": true
+    },
+    {
+      "name": "confirmation opened for cancellation",
+      "pass": true
+    },
+    {
+      "name": "cancel Delete keeps both layers",
+      "pass": true
+    },
+    {
+      "name": "Delete defaults to cancel",
+      "pass": true
+    },
+    {
+      "name": "confirmation opened for removal",
+      "pass": true
+    },
+    {
+      "name": "confirmed Delete removes one layer",
+      "pass": true
+    },
+    {
+      "name": "original OBS source retained",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.undo32",
+      "pass": true
+    },
+    {
+      "name": "undo restores layer in live OBS",
+      "pass": true
+    },
+    {
+      "name": "undo restores the foreground before camera tests",
+      "pass": true
+    },
+    {
+      "name": "dedicated camera editor outside layer timeline",
+      "pass": true
+    },
+    {
+      "name": "independent layer, camera, assembly cards in priority order",
+      "pass": true
+    },
+    {
+      "name": "all three folded headers fit together without scrolling or overlap",
+      "pass": true
+    },
+    {
+      "name": "collapsed sections screenshot",
+      "pass": true
+    },
+    {
+      "name": "layer editor screenshot",
+      "pass": true
+    },
+    {
+      "name": "add shot replaces old dialog button",
+      "pass": true
+    },
+    {
+      "name": "per-shot timeline embedded in dock",
+      "pass": true
+    },
+    {
+      "name": "compact timeline starts immediately below mode header",
+      "pass": true
+    },
+    {
+      "name": "timeline undo and redo between playback and time fields",
+      "pass": true
+    },
+    {
+      "name": "camera timeline screenshot",
+      "pass": true
+    },
+    {
+      "name": "relocated undo restores camera position",
+      "pass": true
+    },
+    {
+      "name": "relocated redo reapplies camera position",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.end-preview390",
+      "pass": true
+    },
+    {
+      "name": "shot management in cards mode",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.camera-copy390",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.shot-apply390",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.camera-copy390",
+      "pass": true
+    },
+    {
+      "name": "independent copied camera rig",
+      "pass": true
+    },
+    {
+      "name": "compact timeline returns to primary rig",
+      "pass": true
+    },
+    {
+      "name": "clip scheduling available through More",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.clip-add390",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.clip-add390",
+      "pass": true
+    },
+    {
+      "name": "one horizontal camera card per row",
+      "pass": true
+    },
+    {
+      "name": "dragging by handle reorders the cards",
+      "pass": true
+    },
+    {
+      "name": "drag does not cut or change timeline clips",
+      "pass": true
+    },
+    {
+      "name": "settings expand without a modal",
+      "pass": true
+    },
+    {
+      "name": "card undo and redo between playback and time fields",
+      "pass": true
+    },
+    {
+      "name": "centering the draft shows the foreground layer",
+      "pass": true
+    },
+    {
+      "name": "temporary card motion preview reaches stage GPU",
+      "pass": true
+    },
+    {
+      "name": "inline card settings screenshot",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.shot-close390",
+      "pass": true
+    },
+    {
+      "name": "cancelling restores live camera output",
+      "pass": true
+    },
+    {
+      "name": "manual camera changes actual GPU output",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.auto390",
+      "pass": true
+    },
+    {
+      "name": "BPM sequence wraps from bottom card to A",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.auto390",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.batch390",
+      "pass": true
+    },
+    {
+      "name": "batch transition applied to all three cameras",
+      "pass": true
+    },
+    {
+      "name": "button available: spatial.undo32",
+      "pass": true
+    },
+    {
+      "name": "one undo reverts the entire transition batch",
+      "pass": true
+    },
+    {
+      "name": "native dock content exists",
+      "pass": true
+    },
+    {
+      "name": "expected native tabs exist",
+      "pass": true
+    },
+    {
+      "name": "content is inside OBS QDockWidget",
+      "pass": true
+    },
+    {
+      "name": "real dock tab 0 screenshot",
+      "pass": true
+    },
+    {
+      "name": "real dock tab 1 screenshot",
+      "pass": true
+    },
+    {
+      "name": "real dock tab 2 screenshot",
+      "pass": true
+    },
+    {
+      "name": "real dock tab 3 screenshot",
+      "pass": true
+    },
+    {
+      "name": "real dock tab 4 screenshot",
+      "pass": true
+    },
+    {
+      "name": "real OBS main window screenshot",
+      "pass": true
+    }
+  ],
+  "exitLeaks": 0,
+  "installedFiles": 67,
+  "payload": {
+    "obs-spatial-fx.dll": "e417cf4b88b3e04bac39f3639d3d1b7b25e37846d1480e32ecfd79faddacb98e",
+    "spatial.effect": "e57962e735446b67bce8765a390251ff86fc97a40d8fbe6aa6adfd41d6f9c444",
+    "README.md": "5cdb7c551b9bb0988d1b86cb91407cd1de8c8133563aa2b04c0e545ff3cf159d",
+    "LICENSE": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+    "PROJECT_NOTICES.txt": "0115478d567121238cf6cc1c0c361926cf07a49d9e4c9e66da97fac6a01646b3",
+    "fx_common.body": "4f9c11247f6f028d8df3a4d6abd75d9dc36cc3171b7728fd65e1bbd81be84f24",
+    "fx_footer.body": "89caa5cf86908b9b2971736cd9b3febce3bb84b665b6002d415529434c6199be",
+    "fx01.body": "40914ef9347bc6c22162e01e2fe21182fd952a46655d4e408250a13157cd7cf5",
+    "fx02.body": "660f8cb91a153e9bd8a1b89238f1d92ce3302f85b372f072432744fd1d5cb4c4",
+    "fx03.body": "88de35fd07cf53e1e0868ed1ac2e6436d1ba4a71776b7ba8bae14b41ad95d9ee",
+    "fx04.body": "9b0db32692ac57d7d6b78660cb19929c940b6cfb458626f76182e81b50b015d8",
+    "fx05.body": "df7891c31e969966befb1e8192eda307753ce761ee7632bc2c25452bfde29734",
+    "fx06.body": "5af9df5a44d73779800b4cde5db06cf0fe9d7396c9d241e407b968edca445be5",
+    "fx07.body": "ee2d512bb9f0086fb0363a4cb7305b537b90b12ef71a00209990de51719e2ab1",
+    "fx08.body": "403ef12cfcdcf4c5a28b429a0a07030ecdbe6c4d06f7b274dc7e2514969223e6",
+    "fx09.body": "c1b0cbf83226596e0820e54e90068885e65f045c1b416ea04fa1d8ce129ec5ce",
+    "fx10.body": "94b8867257300c9d3782320eca8c99b577f5cf4431eff6c053477d0df43a169b",
+    "fx11.body": "eb29c15002cb4255485e96cc42dc87af87953232317a25b6d59566af742dfa83",
+    "fx12.body": "c0644b3c97721bcfb4de6111f0ab19fa0384ada294b8d75c176faf80978245e8",
+    "fx13.body": "9fc32e1c246c68f9c91c4cca56120af37b1b7e525370ed7f956c0e293bf263c1",
+    "fx_blur.body": "c93428ec57de6277ab2f60587bf8d5749b626e9f3aea47d1752c855955fddef5",
+    "fx_smaa.body": "c75672d9c3799683fb3ecfb8750a3370792cbd149bf923576bde1c8e5627d8cd",
+    "AA_NOTICES.txt": "82ab4fb4968c00cb1921db84ab5b4e235f7f1a79f6facb55388fe24297488be4",
+    "fx15.body": "a9bdbe1cb536398439957b61884cee041cf916229007601695609f3d645d48c3"
+  },
+  "module": "portable33/obs-spatial-fx/obs-spatial-fx.dll"
+}

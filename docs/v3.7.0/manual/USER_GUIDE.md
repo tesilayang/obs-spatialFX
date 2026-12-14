@@ -555,6 +555,6 @@ v3.7.0 已完成 15 项关联 CTest、117 项原生 OBS 检查与 18 组 1080p60
 
 本次更新说明书及发布材料，不改产品算法。真实界面/输出来自留存验收，版本逐图标明；HTML 动画仅为讲解。浏览器离线阅读、搜索、目录、放大、交互动画和窄屏布局另作本轮文档验证。
 
-算法来源见 `docs/v3.4.1/ALGORITHM_PROVENANCE.md`。截图来源及 SHA256 见同目录 `SCREENSHOT_PROVENANCE.json`，95 项 FX 参数和脚本目录从本版源码抽取。验收见 `docs/v3.7.0/TEST_REPORT.md`，文档与发布核验见 `docs/v3.7.0/PUBLISH_REPORT.md`。
+算法来源见 `docs/research/archive/v3.4.1/third-party-algorithms/ALGORITHM_PROVENANCE.md`。截图来源及 SHA256 见同目录 `SCREENSHOT_PROVENANCE.json`，95 项 FX 参数和脚本目录从本版源码抽取。验收见 `docs/testing/archive/v3.7.0/project/TEST_REPORT.md`，文档与发布核验见 `docs/release/archive/v3.7.0/publication/PUBLISH_REPORT.md`。
 
 @@FOOTER@@

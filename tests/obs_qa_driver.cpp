@@ -2,6 +2,7 @@
 #include <memory>
 #include <vector>
 #include <obs-module.h>
+#include <graphics/vec4.h>
 #include <obs-frontend-api.h>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QMainWindow>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QFile>
@@ -146,6 +148,7 @@ void lifecycle(){
     QTimer::singleShot(2000,qApp,finish);
 }
 
+#include "v390_qa.inc"
 #include "v2_qa.inc"
 #include "v3_qa.inc"
 #include "v31_qa.inc"
@@ -171,6 +174,82 @@ void exercise(){
     if(scenario=="v35-persist"){v35persist();return;}
     auto*main=mainWidget();if(main)main->resize(1460,920);if(scenario=="baseline"){QTimer::singleShot(3000,qApp,[]{mainWidget()->close();});return;}auto*p=panel();if(!p){check(false,"dock found for scenario");finish();return;}
     if(scenario=="baseline"){QTimer::singleShot(3000,qApp,[]{mainWidget()->close();});return;}
+    if(scenario=="v390"){v390qa::run();return;}
+    if(scenario=="v381"){
+        auto*t=p->findChild<QWidget*>("spatial.timeline32");auto*dest=p->findChild<QDoubleSpinBox*>("spatial.destination381");
+        auto*now=p->findChild<QDoubleSpinBox*>("spatial.playhead32");auto*go=p->findChild<QPushButton*>("spatial.move-key381");
+        auto*v=p->findChild<QScrollBar*>("spatial.tracks381");auto*h=p->findChild<QScrollBar*>("spatial.time381");
+        check(t&&v&&h&&dest&&now&&go,"381 time controls loaded");
+        if(t&&v&&h&&dest&&now&&go){
+            QPointF pt(10,44);QMouseEvent expand(QEvent::MouseButtonPress,pt,t->mapToGlobal(pt),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(t,&expand);
+            QApplication::processEvents();check(t->height()==302&&v->maximum()>0,"expanded timeline shows ten rows");
+            auto wheel=[](QWidget*w,Qt::KeyboardModifiers mods){QPointF pos(220,45);QWheelEvent evt(pos,w->mapToGlobal(pos),{},QPoint(0,-120),Qt::NoButton,mods,Qt::NoScrollPhase,false);QApplication::sendEvent(w,&evt);};
+            wheel(t,Qt::NoModifier);check(v->value()>0,"vertical wheel");const int beforeShift=h->value();wheel(t,Qt::ShiftModifier);check(h->value()==beforeShift,"Shift wheel leaves time viewport fixed");wheel(t,Qt::AltModifier);check(h->value()>0,"Alt wheel pans");
+            dest->setValue(2.5);wheel(dest,Qt::NoModifier);check(dest->value()==2.5,"wheel protected");
+            check(t->parentWidget()->grab(QRect(0,0,t->parentWidget()->width(),h->geometry().bottom()+1)).save(output+"/tracks.png"),"timeline screenshot");
+            check(dest->parentWidget()->grab(QRect(0,dest->y(),dest->parentWidget()->width(),dest->height())).save(output+"/time-row.png"),"time row screenshot");
+        }
+        auto*tabs=p->findChild<QTabWidget*>("spatial.tabs");if(tabs)tabs->setCurrentIndex(2);
+        if(auto*add=p->findChild<QPushButton*>("spatial.fx-add34")){
+            QTimer::singleShot(0,qApp,[]{if(auto*m=qobject_cast<QMenu*>(QApplication::activePopupWidget())){m->actions().last()->trigger();m->close();}});add->click();
+            QApplication::processEvents();auto*card=p->findChild<QWidget*>("spatial.fx380.global");
+            check(card&&card->property("fxCard").toBool()&&card->findChild<QDoubleSpinBox*>("spatial.fx380.widescreen.progress"),"stage has independent FX card");
+            auto*enabled=card?card->findChild<QCheckBox*>("spatial.fx380.widescreen.enabled"):nullptr;
+            auto*diamond=card?card->findChild<QToolButton*>("spatial.fx381.widescreen.animation"):nullptr;
+            auto*progress=card?card->findChild<QDoubleSpinBox*>("spatial.fx380.widescreen.progress"):nullptr;
+            check(enabled&&diamond&&progress&&!diamond->isEnabled()&&!progress->isVisibleTo(card),"inactive bars collapse parameters and disable shortcut");
+            auto*scroll=p->findChild<QScrollArea*>("spatial.editor-scroll33");
+            auto*remove=card?card->findChild<QToolButton*>("spatial.fx381.stage.remove"):nullptr;
+            auto findBars=[p](){for(auto*combo:p->findChildren<QComboBox*>())for(int i=0;i<combo->count();++i)if(combo->itemText(i).contains(QString::fromUtf8("舞台 · 21:9 黑边")))return std::make_pair(combo,i);return std::make_pair(static_cast<QComboBox*>(nullptr),-1);};
+            const auto entry=findBars();check(entry.first!=nullptr,"FX import inserts stage track immediately");
+            if(enabled&&diamond&&progress){
+                enabled->click();QApplication::processEvents();
+                check(diamond->isEnabled()&&progress->isVisibleTo(card),"enabled bars reveal parameters and shortcut");
+                check(card->grab().save(output+"/stage-card.png"),"stage card screenshot");
+                diamond->click();
+            }
+            QApplication::processEvents();
+            check(entry.first&&tabs&&tabs->currentIndex()==0&&entry.first->currentIndex()==entry.second,"diamond selects the stage track in camera tab");
+            check(p->findChild<QDoubleSpinBox*>("spatial.param32.widescreenProgress")!=nullptr,"stage track exposes bar progress");
+            if(scroll){
+                auto*dock=qobject_cast<QDockWidget*>(p->parentWidget());auto*window=qobject_cast<QMainWindow*>(mainWidget());
+                auto*record=p->findChild<QPushButton*>("spatial.record32");auto*fold=p->findChild<QToolButton*>("spatial.import-toggle33");
+                if(fold&&fold->isChecked())fold->click();
+                auto*structure=p->findChild<QPushButton*>("spatial.structure-expand33");
+                if(structure&&structure->isChecked())structure->click();
+                check(v&&v->maximum()>0&&v->value()==v->maximum(),"stage jump reveals progress below expanded camera");
+                auto settle=[](){for(int i=0;i<4;++i)QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);};
+                if(window&&dock&&record){
+                    dock->show();dock->raise();settle();const auto original=dock->width();
+                    window->resizeDocks({dock},{580},Qt::Horizontal);settle();const auto wide=record->width();
+                    window->resizeDocks({dock},{180},Qt::Horizontal);settle();
+                    check(record->width()<wide,QString("record button shrinks %1 to %2").arg(wide).arg(record->width()));
+                    auto fits=[&]{return scroll->horizontalScrollBar()->maximum()==0&&scroll->widget()->width()<=scroll->viewport()->width()&&scroll->mapTo(p,QPoint(scroll->width(),0)).x()<=p->width()&&p->width()<=dock->width();};
+                    check(fits(),QString("narrow dock %1 content %2 viewport %3 panel %4").arg(dock->width()).arg(scroll->widget()->width()).arg(scroll->viewport()->width()).arg(p->width()));
+                    bool visible=true;
+                    for(const auto*name:{"spatial.reset-current32","spatial.redo32","spatial.start32","spatial.move-key381","spatial.snap32"}){
+                        auto*b=p->findChild<QPushButton*>(name);visible&=b&&b->isVisibleTo(p)&&b->mapTo(p,QPoint(b->width(),0)).x()<=p->width()&&b->width()>=b->fontMetrics().horizontalAdvance(b->text());
+                    }
+                    check(visible,"rightmost controls fit native dock");
+                    scroll->verticalScrollBar()->setValue(0);settle();
+                    check(p->grab().save(output+"/narrow-editor.png"),"minimum width screenshot");
+                    check(scroll->widget()->grab().save(output+"/editor-controls.png"),"whole camera editor at minimum width");
+                    if(entry.first)entry.first->setCurrentIndex(0);settle();
+                    check(fits(),"camera controls fit after switching object");
+                    scroll->ensureWidgetVisible(record,0,140);settle();
+                    check(p->grab().save(output+"/narrow-camera.png"),"camera at native minimum screenshot");
+                    window->resizeDocks({dock},{original},Qt::Horizontal);settle();
+                }else check(false,"native dock and record available");
+            }else check(false,"editor viewport exists");
+            if(tabs)tabs->setCurrentIndex(2);
+            if(remove){
+                QTimer::singleShot(0,qApp,[]{if(auto*box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))box->button(QMessageBox::Yes)->click();});
+                remove->click();QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QApplication::processEvents();
+                check(!findBars().first&&!p->findChild<QWidget*>("spatial.fx380.global"),"card removal deletes track and card");
+            }else check(false,"remove button available");
+        }else check(false,"FX add button");
+        QTimer::singleShot(1200,qApp,finish);return;
+    }
     if(scenario=="phase1"){finish();return;}
 
     if(scenario=="presets"){

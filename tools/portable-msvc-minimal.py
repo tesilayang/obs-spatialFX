@@ -15,8 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-OUTPUT = Path("msvc")         # output folder
-DOWNLOADS = Path("downloads") # temporary download files
+OUTPUT = Path("shared/toolchain/msvc")         # output folder
+DOWNLOADS = Path("shared/toolchain/downloads") # reusable download cache
 
 # NOTE: not all host & target architecture combinations are supported
 

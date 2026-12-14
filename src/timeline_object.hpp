@@ -2,7 +2,7 @@
 #include "model.hpp"
 #include <optional>
 namespace spatial {
-enum class TimelineKind {Camera,Composite,Layer,Geometry,Light,Generator,Fx};
+enum class TimelineKind {Camera,Composite,Layer,Geometry,Light,Generator,Fx,Widescreen};
 struct TimelineRef {TimelineKind kind=TimelineKind::Camera;std::string id,owner;};
 struct TimelineObject {int handle;TimelineRef ref;std::string label;bool enabled=true;};
 struct TimelineParameter {std::string id,label;double minimum,maximum,sliderMin,sliderMax;bool discrete=false,integer=false;};
@@ -15,7 +15,9 @@ inline int remapTimelineLayer(int handle,int from,int to){
  const int mapped=layer==from?to:from<to&&layer>from&&layer<=to?layer-1:from>to&&layer>=to&&layer<from?layer+1:layer;
  return fx?fxHandleBase-mapped*256-int((int64_t(fxHandleBase)-handle)%256):mapped;
 }
-inline bool geometryObject(int h){return h<=-3&&h>lightHandleBase;}
+inline constexpr int widescreenHandle=lightHandleBase+1;
+inline bool geometryObject(int h){return h<=-3&&h>widescreenHandle;}
+bool removeWidescreen(StageModel&);
 inline bool lightObject(int h){return h<=lightHandleBase&&h>generatorHandleBase;}
 inline bool generatorObject(int h){return h<=generatorHandleBase&&h>fxHandleBase;}
 inline bool fxObject(int h){return h<=fxHandleBase;}
